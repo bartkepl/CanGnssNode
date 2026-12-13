@@ -90,8 +90,11 @@ wgrana przez bootloader CAN, wyniki kroków 1–9 zapisane.
 1. Obraz `releases/app-v0.0-build1/CanGnssNode.bin`, CanSensorHub bez
    komendy wejścia do bootloadera (aplikacji jeszcze nie ma).
 2. Po `GO` węzeł nadaje zdarzenie `BOOT` (źródło 0x00):
-   `RESET_CAUSE` z bitem `SOFT`, `PROTO_VERSION` = 1, `POST_MASK` = 0
-   (test SRAM2 i CRC obrazu względem metadanych bootloadera zaliczone).
+   `RESET_CAUSE` = przyczyna ostatniego resetu sprzętowego (skok z
+   bootloadera nie jest resetem, a bootloader nie kasuje flag `RCC_CSR`;
+   po włączeniu zasilania 0x30, BOR_POR + PIN), `PROTO_VERSION` = 1,
+   `POST_MASK` = 0 (test SRAM2 i CRC obrazu względem metadanych bootloadera
+   zaliczone). Bit `SOFT` pojawia się po cyklu z kroku 4.
 3. `GET_INFO`: wersja 0.0, build 1, węzeł 0x20, `DEVICE_TYPE` 0x0003, profil 2,
    `CAPABILITIES` = 0x0002_0119 (TELEMETRY, RTC, BOOTLOADER, COUNTERS, GNSS —
    wyłącznie zdolności obrazu E1).
