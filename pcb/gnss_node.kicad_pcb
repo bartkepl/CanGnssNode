@@ -31737,7 +31737,7 @@
 		(pad "1" smd rect
 			(at -1.275 1)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "Net-(U5-SA0{slash}MISO)")
 			(pinfunction "VDDIO_1")
 			(pintype "power_in")
@@ -31746,7 +31746,7 @@
 		(pad "2" smd rect
 			(at -1.275 0.5)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "Net-(U5-BYP)")
 			(pinfunction "BYP_2")
 			(pintype "output")
@@ -31755,7 +31755,7 @@
 		(pad "3" smd rect
 			(at -1.275 0)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "GND")
 			(pinfunction "RESERVED_3")
 			(pintype "passive")
@@ -31764,7 +31764,7 @@
 		(pad "4" smd rect
 			(at -1.275 -0.5)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "/IMU/SCL")
 			(pinfunction "SCL/SCLK_4")
 			(pintype "input")
@@ -31773,7 +31773,7 @@
 		(pad "5" smd rect
 			(at -1.275 -1)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "GND")
 			(pinfunction "GND_5")
 			(pintype "power_in")
@@ -31782,7 +31782,7 @@
 		(pad "6" smd rect
 			(at -0.5 -1.275)
 			(size 0.3 0.8)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "/IMU/SDA")
 			(pinfunction "SDA/MOSI_6")
 			(pintype "bidirectional")
@@ -31791,7 +31791,7 @@
 		(pad "7" smd rect
 			(at 0 -1.275)
 			(size 0.3 0.8)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "Net-(U5-SA0{slash}MISO)")
 			(pinfunction "SA0/MISO_7")
 			(pintype "bidirectional")
@@ -31800,7 +31800,7 @@
 		(pad "8" smd rect
 			(at 0.5 -1.275)
 			(size 0.3 0.8)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "Net-(U5-CRST)")
 			(pinfunction "CRST_8")
 			(pintype "passive")
@@ -31820,7 +31820,7 @@
 		(pad "9" smd rect
 			(at 1.275 -1)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "Net-(U5-INT2)")
 			(pinfunction "INT2_9")
 			(pintype "output")
@@ -31829,7 +31829,7 @@
 		(pad "10" smd rect
 			(at 1.275 -0.5)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "GND")
 			(pinfunction "SA1/~{CS}_10")
 			(pintype "passive")
@@ -31838,7 +31838,7 @@
 		(pad "11" smd rect
 			(at 1.275 0)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "Net-(U5-INT1)")
 			(pinfunction "INT1_11")
 			(pintype "output")
@@ -31847,7 +31847,7 @@
 		(pad "12" smd rect
 			(at 1.275 0.5)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "GND")
 			(pinfunction "GND_12")
 			(pintype "power_in")
@@ -31856,7 +31856,7 @@
 		(pad "13" smd rect
 			(at 1.275 1)
 			(size 0.8 0.3)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "GND")
 			(pinfunction "RESERVED_13")
 			(pintype "passive")
@@ -31865,7 +31865,7 @@
 		(pad "14" smd rect
 			(at 0.5 1.275)
 			(size 0.3 0.8)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "Net-(U5-SA0{slash}MISO)")
 			(pinfunction "VDD_14")
 			(pintype "power_in")
@@ -31874,7 +31874,7 @@
 		(pad "15" smd rect
 			(at 0 1.275)
 			(size 0.3 0.8)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "unconnected-(U5-N{slash}C-Pad15)")
 			(pinfunction "N/C_15")
 			(pintype "no_connect")
@@ -31883,7 +31883,7 @@
 		(pad "16" smd rect
 			(at -0.5 1.275)
 			(size 0.3 0.8)
-			(layers "B.Cu")
+			(layers "B.Cu" "B.Mask")
 			(net "GND")
 			(pinfunction "RST_16")
 			(pintype "input")
