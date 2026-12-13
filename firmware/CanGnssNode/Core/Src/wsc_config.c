@@ -2,7 +2,8 @@
  * @file    wsc_config.c
  * @brief   Magazyn parametrow — patrz wsc_config.h.
  *
- * Pochodzenie: MPSWP @ 8a686e9, bez zmian w logice (baza E2, ADR 0005).
+ * Pochodzenie: MPSWP @ 8a686e9 (baza E2, ADR 0005). Zmiana wzgledem MPSWP:
+ * typy bez znaku porownywane z zakresem bez znaku (u32 > INT32_MAX, ADR 0006).
  */
 #include "wsc_config.h"
 #include <string.h>
@@ -82,6 +83,16 @@ int wsc_config_set(uint8_t id, int32_t val)
         memcpy(&lo, &pd->min, 4);
         memcpy(&hi, &pd->max, 4);
         if (v < lo || v > hi) {
+            return MPC_ERR_OUT_OF_RANGE;
+        }
+    } else if (pd->type == MPC_PTYPE_U8 || pd->type == MPC_PTYPE_U16 ||
+               pd->type == MPC_PTYPE_U32) {
+        /* Typy bez znaku porownywane bez znaku: granice u32 powyzej
+         * INT32_MAX (CAL_DATE: 4294967295) trafiaja do pola int32_t jako
+         * wartosci ujemne i porownanie ze znakiem odrzucaloby kazdy zapis.
+         * Poprawka jak w CanGeigerProbe (ADR 0006). */
+        const uint32_t u = (uint32_t)val;
+        if (u < (uint32_t)pd->min || u > (uint32_t)pd->max) {
             return MPC_ERR_OUT_OF_RANGE;
         }
     } else if (val < pd->min || val > pd->max) {

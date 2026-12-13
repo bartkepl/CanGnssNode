@@ -23,7 +23,7 @@ FW_VERSION_MAJOR = 0
 FW_VERSION_MINOR = 1
 HW_VERSION_MAJOR = 1
 HW_VERSION_MINOR = 0
-BUILD_REVISION = 2
+BUILD_REVISION = 3
 CAPABILITIES = 0x001237FF
 CAN_BITRATE = 500000
 CAN_ID_BITS = 29
@@ -139,6 +139,7 @@ class ReqOp(enum.IntEnum):
     GET_SKY = 0x82
     GNSS_RESTART = 0x83
     MAG_CAL = 0x84
+    CAL_POINT = 0x85
 
 class Status(enum.IntEnum):
     OK = 0x00
@@ -587,6 +588,7 @@ PARAMS: list[ParamDesc] = [
     ParamDesc(0x35, 'CAL_VIN_C1', 'f32', 'rw', 'nv', 0.5, 1.5, 1.0, '-', True, 'Napiecie zasilania: wzmocnienie c1 wzgledem nominalnego dzielnika 1M/100k.'),
     ParamDesc(0x36, 'CAL_ISENS_C0', 'f32', 'rw', 'nv', -0.001, 0.001, 0.0, 'A', True, 'Prad zasilania: offset c0 (I = c1 * I_nom + c0).'),
     ParamDesc(0x37, 'CAL_ISENS_C1', 'f32', 'rw', 'nv', 0.5, 1.5, 1.0, '-', True, 'Prad zasilania: wzmocnienie c1 wzgledem nominalnego INA186A4 (G = 200, shunt 0.5 Ohm).'),
+    ParamDesc(0x38, 'CAL_DATE', 'u32', 'rw', 'nv', 0, 4294967295, 0, 's', True, 'Czas UNIX ostatniej kalibracji torow MCU. Wpisywany przez wezel przy CAL_POINT B z RTC (0, gdy zegar nie byl ustawiany od startu); recznie przy CAL_LOCK = 0.'),
 ]
 PARAM_BY_ID = {p.id: p for p in PARAMS}
 PARAM_BY_NAME = {p.name: p for p in PARAMS}

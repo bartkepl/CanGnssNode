@@ -10,6 +10,12 @@
  * Konwersja jest zlecana nieblokujaco (DMA, tryb normalny) i odbierana
  * w node_adc_poll(). Wyniki w jednostkach rejestru wielkosci CanBusCommon:
  * SUPPLY_VOLTAGE mV, SUPPLY_CURRENT uA, VDDA mV, MCU_TEMP 0,01 degC.
+ *
+ * Kalibracja torow zasilania (ADR 0006): y = c1 * y_nom + c0, stosowana
+ * tylko tutaj, zaraz po przeliczeniu nominalnym — telemetria, READ_AVG
+ * i READ_SENSOR widza te sama wartosc. Przeliczenie nominalne bez obcinania
+ * (posrednio w uV): krok ok. 2,2 mV i 2 uA. Okno 16 ostatnich wartosci
+ * nominalnych sluzy komendzie CAL_POINT.
  */
 #ifndef NODE_ADC_H
 #define NODE_ADC_H
@@ -25,8 +31,10 @@ extern "C" {
 typedef struct {
     bool     valid;           /**< co najmniej jeden komplet pomiarow       */
     uint32_t vdda_mv;         /**< VDDA z VREFINT                           */
-    int32_t  vin_mv;          /**< napiecie V_zas (za D7) z dzielnika 1M/100k */
-    int32_t  iin_ua;          /**< prad wejsciowy z INA186A4 (G 200, 0,5 Ohm) */
+    int32_t  vin_mv;          /**< napiecie V_zas (za D7), po kalibracji     */
+    int32_t  iin_ua;          /**< prad wejsciowy, po kalibracji             */
+    int32_t  vin_nom_mv;      /**< napiecie nominalne (dzielnik 1M/100k)     */
+    int32_t  iin_nom_ua;      /**< prad nominalny (INA186A4, G 200, 0,5 Ohm) */
     bool     iin_saturated;   /**< wyjscie INA186 przy gornej granicy ADC   */
     int32_t  temp_cdeg;       /**< temperatura MCU, 0,01 degC               */
     uint16_t raw[4];          /**< surowe wyniki 14-bit: VIN, I, VREF, TEMP */
@@ -43,6 +51,24 @@ bool node_adc_poll(void);
 
 /** Ostatnie wyniki. */
 const node_adc_t *node_adc_get(void);
+
+/** Wczytuje wspolczynniki CAL_VIN_* i CAL_ISENS_* (start, zmiana parametru). */
+void node_adc_reload_cal(void);
+
+/** Tory z oknem kalibracyjnym. */
+typedef enum { NODE_ADC_CH_VIN = 0, NODE_ADC_CH_IIN = 1 } node_adc_ch_t;
+
+/** Wynik okna kalibracyjnego. */
+typedef enum {
+    NODE_ADC_WIN_OK = 0,
+    NODE_ADC_WIN_NOT_FULL,     /**< mniej niz NODE_ADC_WIN_LEN pomiarow       */
+    NODE_ADC_WIN_CLAMPED,      /**< w oknie pomiar nasycony (tor pradu)       */
+} node_adc_win_t;
+
+#define NODE_ADC_WIN_LEN 16u
+
+/** Srednia nominalna (bez korekcji) i rozrzut max - min z okna. */
+node_adc_win_t node_adc_window(node_adc_ch_t ch, int32_t *avg, uint32_t *spread);
 
 #ifdef __cplusplus
 }

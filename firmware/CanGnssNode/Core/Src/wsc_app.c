@@ -12,7 +12,9 @@
  *     (MPSWP zostawial do restartu m.in. adres i terminacje),
  *   - SET_TIME_SYNC wg reguly odbiorcy rewizji 2.1 (node_timesync),
  *   - SET_TIME sprawdza zakres pol,
- *   - odpowiedzi STREAM powtarzaja ARG zadania.
+ *   - odpowiedzi STREAM powtarzaja ARG zadania,
+ *   - komenda urzadzenia CAL_POINT: kalibracja torow MCU liczona w wezle
+ *     (ADR 0006, wg CanGeigerProbe ADR 0004).
  */
 #include "wsc_app.h"
 #include "protocol_gen.h"
@@ -75,6 +77,7 @@ static uint32_t s_status_last;
 static uint32_t s_i2c_err;
 static bool     s_addr_conflict;
 static bool     s_addr_probe_done;
+static bool     s_rtc_set;          /* zegar ustawiony od startu (SET_TIME)  */
 
 /* ============================================================================
  *  Parametry widoczne w obrazie E2
@@ -99,6 +102,7 @@ static bool param_exposed(uint8_t id)
         case MPC_PARAM_CAL_VIN_C1:
         case MPC_PARAM_CAL_ISENS_C0:
         case MPC_PARAM_CAL_ISENS_C1:
+        case MPC_PARAM_CAL_DATE:
             return true;
         default:
             return false;   /* E3: GNSS_*, STATIC_*, EN_GNSS; E4: TIME_*, PRECISE_*;
@@ -207,8 +211,14 @@ static void apply_param(uint8_t id)
         case MPC_PARAM_LOW_POWER:
             s_low_power = param_i32(id, 1) != 0;
             break;
+        case MPC_PARAM_CAL_VIN_C0:
+        case MPC_PARAM_CAL_VIN_C1:
+        case MPC_PARAM_CAL_ISENS_C0:
+        case MPC_PARAM_CAL_ISENS_C1:
+            node_adc_reload_cal();
+            break;
         default:
-            break;   /* MEASURE_PERIOD, CAL_*: czytane przy kazdym uzyciu */
+            break;   /* MEASURE_PERIOD, CAL_LOCK, CAL_DATE: czytane przy uzyciu */
     }
 }
 
@@ -407,6 +417,146 @@ static bool time_fields_ok(const uint8_t *t)
            t[MPC_TIME_OFF_WDAY] >= 1u && t[MPC_TIME_OFF_WDAY] <= 7u;
 }
 
+/* ============================================================================
+ *  CAL_POINT — kalibracja torow MCU liczona w wezle (ADR 0006, wg CanGeigerProbe
+ *  ADR 0004). Operator podaje wskazanie miernika; wezel paruje je ze srednia
+ *  nominalna z okna 16 pomiarow i po punkcie B wpisuje c0, c1 i CAL_DATE.
+ * ========================================================================== */
+#define CAL_PAIR_TTL_MS   600000u      /* para A/B wygasa po 10 min            */
+#define CAL_MIN_DX_MV     1000         /* minimalny odstep punktow: 1 V        */
+#define CAL_MIN_DX_UA     2000         /* minimalny odstep punktow: 2 mA       */
+
+typedef struct {
+    bool     a_valid;
+    int32_t  ref_a;
+    int32_t  x_a;
+    uint32_t t_a;
+} cal_pair_t;
+
+static cal_pair_t s_cal[2];
+
+/* Dni od 1970-01-01 dla daty gregorianskiej (H. Hinnant, days_from_civil). */
+static int32_t days_from_civil(int32_t y, uint32_t m, uint32_t d)
+{
+    y -= (m <= 2u) ? 1 : 0;
+    const int32_t  era = (y >= 0 ? y : y - 399) / 400;
+    const uint32_t yoe = (uint32_t)(y - era * 400);
+    const uint32_t mp  = (m > 2u) ? (m - 3u) : (m + 9u);
+    const uint32_t doy = (153u * mp + 2u) / 5u + d - 1u;
+    const uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+    return era * 146097 + (int32_t)doe - 719468;
+}
+
+/* Czas UNIX z MCP79410; 0, gdy zegar nie byl ustawiany od startu albo
+ * nie odpowiada. */
+static uint32_t rtc_unix_now(void)
+{
+    if (!s_rtc_set && node_timesync_source() == MPC_TIME_SOURCE_NONE) {
+        return 0u;
+    }
+    uint8_t t[MPC_TIME_LEN];
+    if (!wsc_mcp79410_read_time(t) || !time_fields_ok(t)) {
+        return 0u;
+    }
+    const int32_t days = days_from_civil(2000 + (int32_t)t[MPC_TIME_OFF_YEAR],
+                                         t[MPC_TIME_OFF_MONTH], t[MPC_TIME_OFF_DAY]);
+    return (uint32_t)days * 86400u + (uint32_t)t[MPC_TIME_OFF_HOUR] * 3600u +
+           (uint32_t)t[MPC_TIME_OFF_MIN] * 60u + (uint32_t)t[MPC_TIME_OFF_SEC];
+}
+
+static int32_t f32_bits(float x)
+{
+    int32_t b;
+    memcpy(&b, &x, 4);
+    return b;
+}
+
+static void cmd_cal_point(const wsc_frame_t *f, uint8_t arg)
+{
+    const uint8_t op = MPC_REQ_CAL_POINT;
+    node_adc_ch_t ch;
+    uint8_t id_c0, id_c1;
+    float unit;            /* jednostka wielkosci w SI: mV -> 1e-3 V, uA -> 1e-6 A */
+    int32_t min_dx;
+    if (arg == MPC_QTY_SUPPLY_VOLTAGE) {
+        ch = NODE_ADC_CH_VIN; id_c0 = MPC_PARAM_CAL_VIN_C0; id_c1 = MPC_PARAM_CAL_VIN_C1;
+        unit = 1.0e-3f; min_dx = CAL_MIN_DX_MV;
+    } else if (arg == MPC_QTY_SUPPLY_CURRENT) {
+        ch = NODE_ADC_CH_IIN; id_c0 = MPC_PARAM_CAL_ISENS_C0; id_c1 = MPC_PARAM_CAL_ISENS_C1;
+        unit = 1.0e-6f; min_dx = CAL_MIN_DX_UA;
+    } else {
+        send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u);
+        return;
+    }
+    if (f->dlc < 5u || f->data[0] > 1u) {
+        send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u);
+        return;
+    }
+    if (param_i32(MPC_PARAM_CAL_LOCK, 1) != 0) {
+        send_response(op, arg, MPC_ERR_READONLY, NULL, 0u);
+        return;
+    }
+    int32_t  x;
+    uint32_t spread;
+    if (node_adc_window(ch, &x, &spread) != NODE_ADC_WIN_OK) {
+        send_response(op, arg, MPC_ERR_NOT_READY, NULL, 0u);
+        return;
+    }
+    const uint8_t point = f->data[0];
+    const int32_t ref = (int32_t)((uint32_t)f->data[1] | ((uint32_t)f->data[2] << 8) |
+                                  ((uint32_t)f->data[3] << 16) | ((uint32_t)f->data[4] << 24));
+    cal_pair_t *c = &s_cal[(ch == NODE_ADC_CH_IIN) ? 1 : 0];
+    const uint32_t now = HAL_GetTick();
+
+    uint8_t d[6];
+    put_u32(&d[0], (uint32_t)x);
+    put_u16(&d[4], sat16(spread));
+
+    if (point == 0u) {
+        c->a_valid = true;
+        c->ref_a = ref;
+        c->x_a = x;
+        c->t_a = now;
+        send_response(op, arg, MPC_OK, d, sizeof(d));
+        return;
+    }
+
+    if (!c->a_valid || (uint32_t)(now - c->t_a) > CAL_PAIR_TTL_MS) {
+        c->a_valid = false;
+        send_response(op, arg, MPC_ERR_NOT_READY, NULL, 0u);
+        return;
+    }
+    const int32_t dx = x - c->x_a;
+    if (dx < min_dx && dx > -min_dx) {
+        send_response(op, arg, MPC_ERR_OUT_OF_RANGE, NULL, 0u);
+        return;
+    }
+    /* Wspolczynniki wzgledem wartosci nominalnej; c0 w jednostkach SI parametru. */
+    const float c1 = (float)(ref - c->ref_a) / (float)dx;
+    const float c0 = ((float)c->ref_a - c1 * (float)c->x_a) * unit;
+
+    int32_t old_c1 = 0;
+    (void)wsc_config_get(id_c1, &old_c1);
+    int st = wsc_config_set(id_c1, f32_bits(c1));
+    if (st == MPC_OK) {
+        st = wsc_config_set(id_c0, f32_bits(c0));
+        if (st != MPC_OK) {
+            (void)wsc_config_set(id_c1, old_c1);      /* nic nie zapisano */
+        }
+    }
+    if (st != MPC_OK) {
+        send_response(op, arg, MPC_ERR_OUT_OF_RANGE, NULL, 0u);
+        return;
+    }
+    (void)wsc_config_set(MPC_PARAM_CAL_DATE, (int32_t)rtc_unix_now());
+    c->a_valid = false;
+    node_adc_reload_cal();
+    send_response(op, arg, MPC_OK, d, sizeof(d));
+    config_changed(id_c0);
+    config_changed(id_c1);
+    config_changed(MPC_PARAM_CAL_DATE);
+}
+
 static void cmd_status_ext(uint8_t arg)
 {
     const uint32_t now = HAL_GetTick();
@@ -582,7 +732,7 @@ static void handle_request(const wsc_frame_t *f)
         case MPC_REQ_SET_TIME:
             if (f->dlc < MPC_TIME_LEN) { send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u); break; }
             if (!time_fields_ok(f->data)) { send_response(op, arg, MPC_ERR_OUT_OF_RANGE, NULL, 0u); break; }
-            if (wsc_mcp79410_write_time(f->data)) { send_response(op, arg, MPC_OK, NULL, 0u); }
+            if (wsc_mcp79410_write_time(f->data)) { s_rtc_set = true; send_response(op, arg, MPC_OK, NULL, 0u); }
             else { s_i2c_err++; send_response(op, arg, MPC_ERR_SENSOR_ABSENT, NULL, 0u); }
             break;
 
@@ -638,6 +788,7 @@ static void handle_request(const wsc_frame_t *f)
         case MPC_REQ_GET_GNSS_TIME: cmd_get_gnss_time(arg); break;
         case MPC_REQ_GET_SKY:       cmd_get_sky(arg); break;
         case MPC_REQ_GNSS_RESTART:  cmd_gnss_restart(f, arg); break;
+        case MPC_REQ_CAL_POINT:     cmd_cal_point(f, arg); break;
 
         default:
             /* MAG_CAL (E5), opcode'y wycofane, zakres bootloadera, nieprzydzielone. */

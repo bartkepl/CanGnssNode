@@ -45,6 +45,7 @@ const mpc_param_desc_t mpc_param_table[MPC_PARAM_COUNT] = {
   { MPC_PARAM_CAL_VIN_C1, MPC_PTYPE_F32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, 1056964608, 1069547520, 1065353216 },  /* Napiecie zasilania: wzmocnienie c1 wzgledem nominalnego dzielnika 1M/100k. */
   { MPC_PARAM_CAL_ISENS_C0, MPC_PTYPE_F32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, -1165815185, 981668463, 0 },  /* Prad zasilania: offset c0 (I = c1 * I_nom + c0). */
   { MPC_PARAM_CAL_ISENS_C1, MPC_PTYPE_F32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, 1056964608, 1069547520, 1065353216 },  /* Prad zasilania: wzmocnienie c1 wzgledem nominalnego INA186A4 (G = 200, shunt 0.5 Ohm). */
+  { MPC_PARAM_CAL_DATE, MPC_PTYPE_U32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, 0, 4294967295, 0 },  /* Czas UNIX ostatniej kalibracji torow MCU. Wpisywany przez wezel przy CAL_POINT B z RTC (0, gdy zegar nie byl ustawiany od startu); recznie przy CAL_LOCK = 0. */
 };
 
 const uint8_t mpc_sensor_ids[MPC_SENSOR_COUNT] = { MPC_SENSOR_GNSS, MPC_SENSOR_FXOS8700CQ, MPC_SENSOR_ORIENTATION, MPC_SENSOR_SUPPLY_MON, MPC_SENSOR_MCU };

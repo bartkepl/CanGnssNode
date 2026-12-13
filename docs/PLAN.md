@@ -146,7 +146,7 @@ resecie zapewniają rezystory na płytce.
 |---|---|---|
 | **E0** Specyfikacja | podmoduł `common/`; `device.yaml`, generacja i walidacja; projekty CubeIDE aplikacji i bootloadera; ten plan i ADR-y; parser NMEA z testami uruchamianymi na PC | walidator bez błędów, `generate.py --check` aktualne, testy parsera zaliczone |
 | **E1** Uruchomienie sprzętu | jak w planie bazy, a ponadto: komunikacja z L76-L, PPS, `WHO_AM_I` FXOS8700CQ, zasilanie wsteczne IMU z linii I2C przy `IMU_EN` = 0, przyporządkowanie zdania NMEA do zbocza PPS | ramki na magistrali, aplikacja wgrana przez bootloader CAN |
-| **E2** Warstwa wspólna | moduły bazy MPSWP (ADR 0005); parametry w NVM, pełny zestaw komend wspólnych, odbiorca `SET_TIME_SYNC`, wykrywanie konfliktu adresów; `TX_FRAMES` liczone przy zakończeniu nadania z `TXOK = 1`, a nie przy zleceniu (ADR 0008 CanBusCommon, pkt 4) | `canconf` poziom `full`: 0 FAIL; obraz `app-v0.1` w `releases/` |
+| **E2** Warstwa wspólna | moduły bazy MPSWP (ADR 0005); parametry w NVM, pełny zestaw komend wspólnych, odbiorca `SET_TIME_SYNC`, wykrywanie konfliktu adresów; kalibracja torów zasilania `CAL_POINT` (ADR 0006); `TX_FRAMES` liczone przy zakończeniu nadania z `TXOK = 1`, a nie przy zleceniu (ADR 0008 CanBusCommon, pkt 4) | `canconf` poziom `full`: 0 FAIL; obraz `app-v0.1` w `releases/`; protokół kalibracji egzemplarza #1 |
 | **E3** GNSS | konfiguracja PMTK, telemetria nawigacyjna, `READ_FIX`, `GET_SKY`, zdarzenia rozwiązania, `SENSOR_FAULT` przy braku NMEA, pomiar TTFF | rozwiązanie w obudowie z insertem; CanSensorLoggerPi rejestruje bez zmian w rejestratorze |
 | **E4** Wzorzec czasu, poziom 1 | podstawa czasu TIM2, dyscyplina RTC, `SET_TIME_SYNC`, holdover, wybór źródła, status | `canconf`: SYN-001, SYN-002, SYN-004, SYN-005, CMD-010, CMD-016 PASS; MPSWP i MPCC zgodne z czasem hosta do 1 s |
 | **E4b** Wzorzec czasu, poziom 2 | TTCM, `TIME_SYNC` + `TIME_FOLLOW_UP`, pomiar analizatorem | odchyłka odbiorcy od PPS ≤ 50 µs (p99) |
@@ -193,20 +193,36 @@ Pozostaje:
 - FXOS8700CQ i zasilanie wsteczne IMU, do czasu wlutowania układu;
 - wyjście do bootloadera z aplikacji (krok 4.4).
 
-**E2.** Obraz `app-v0.1-build2`. Bazę określa
-[ADR 0005](adr/0005-baza-aplikacji-mpswp.md), opis zawiera
+**E2.** Obraz `app-v0.1-build3`. Bazę określa
+[ADR 0005](adr/0005-baza-aplikacji-mpswp.md), a kalibrację torów zasilania
+[ADR 0006](adr/0006-kalibracja-torow-mcu.md). Opis zawiera
 [APLIKACJA.md](APLIKACJA.md).
 
-Kompilacja Release: 0 błędów, 0 ostrzeżeń, 36 644 B kodu. Pliki nowe
+Kompilacja Release: 0 błędów, 0 ostrzeżeń, 37 844 B kodu. Pliki nowe
 i zmienione bez ostrzeżeń także przy `-Wextra -Wconversion -Wshadow`.
+Walidator ekosystemu: 82/82 kontroli.
 
 W obrazie poprawiono dwa błędy E1:
 
 - wysokość nad elipsoidą zamiast nad geoidą;
 - `CLAMPED` zamiast `RANGE_WARN` przy nasyceniu INA186.
 
-Odbiór według [APLIKACJA.md](APLIKACJA.md) §7: wgranie przez Hub,
-`canconf full`, zapis konfiguracji, doba pracy.
+Build 3 dokłada:
+
+- `CAL_POINT` i `CAL_DATE`;
+- przeliczenie napięcia i prądu bez obcinania (krok 2,2 mV / 2 µA
+  zamiast 11 mV / 10 µA);
+- porównanie zakresów u32 bez znaku w `wsc_config`.
+
+Build 2 (`app-v0.1-build2`) nie był wgrywany.
+
+Odbiór według [APLIKACJA.md](APLIKACJA.md) §7:
+
+1. wgranie przez Hub;
+2. `canconf full`;
+3. zapis konfiguracji;
+4. kalibracja torów zasilania z protokołem;
+5. doba pracy.
 
 ## 8. Konfiguracja CubeMX — stan
 
@@ -248,7 +264,8 @@ Poza CubeMX: folder połączony `Core/Common` → `common/bootloader`,
 - **Zasilanie wsteczne IMU** z linii I2C przy wyłączonym kluczu — pomiar
   w E1; wynik określa rolę klucza ([ADR 0004](adr/0004-imu-przerwania-i-zasilanie.md)).
 - **Zakres INA186** — przy wejściu 7 V i pełnym poborze odbiornika tor
-  prądu zbliża się do nasycenia (ok. 30 mA); sprawdzenie w E1.
+  prądu zbliża się do nasycenia (ok. 30 mA); sprawdzenie w E1. Ogranicza
+  też punkt B kalibracji prądu (ADR 0006).
 - **Podciągnięcie R18** wyjścia MFP — jak w planie bazy.
 - **Częstotliwość MSI po autotrimie.** Okres telemetrii w E1 odbiega od
   nominału o ok. 400–500 ppm.

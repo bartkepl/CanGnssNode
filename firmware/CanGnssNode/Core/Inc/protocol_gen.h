@@ -28,7 +28,7 @@ extern "C" {
 #define MPC_FW_VERSION_MINOR  1u
 #define MPC_HW_VERSION_MAJOR  1u
 #define MPC_HW_VERSION_MINOR  0u
-#define MPC_BUILD_REVISION    2u
+#define MPC_BUILD_REVISION    3u
 #define MPC_CAPABILITIES      0x001237FFu
 
 #define MPC_CAN_BITRATE       500000u
@@ -155,6 +155,7 @@ typedef enum {
   MPC_REQ_GET_SKY = 0x82,
   MPC_REQ_GNSS_RESTART = 0x83,
   MPC_REQ_MAG_CAL = 0x84,
+  MPC_REQ_CAL_POINT = 0x85,
 } mpc_reqop_t;
 
 /* Kody statusu (byte0 ramki RESPONSE) */
@@ -575,6 +576,7 @@ typedef enum {
   MPC_PARAM_CAL_VIN_C1 = 0x35,
   MPC_PARAM_CAL_ISENS_C0 = 0x36,
   MPC_PARAM_CAL_ISENS_C1 = 0x37,
+  MPC_PARAM_CAL_DATE = 0x38,
 } mpc_param_id_t;
 
 typedef enum {
@@ -604,7 +606,7 @@ typedef struct {
   int32_t def;
 } mpc_param_desc_t;
 
-#define MPC_PARAM_COUNT 33u
+#define MPC_PARAM_COUNT 34u
 extern const mpc_param_desc_t mpc_param_table[MPC_PARAM_COUNT];
 
 #define MPC_SENSOR_COUNT 5u

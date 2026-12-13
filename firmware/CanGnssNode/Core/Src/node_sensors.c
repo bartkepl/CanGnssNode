@@ -100,31 +100,6 @@ bool node_sensors_channel_active(uint8_t qty)
     }
 }
 
-static float param_f32(uint8_t id, float fallback)
-{
-    float v = fallback;
-    (void)wsc_config_get_f32(id, &v);
-    return v;
-}
-
-/* V = c1 * V_nom + c0 [V]; wynik w mV. */
-static int32_t cal_vin_mv(int32_t nom_mv)
-{
-    const float c0 = param_f32(MPC_PARAM_CAL_VIN_C0, 0.0f);
-    const float c1 = param_f32(MPC_PARAM_CAL_VIN_C1, 1.0f);
-    const float v = c1 * (float)nom_mv + c0 * 1000.0f;
-    return (int32_t)(v + ((v >= 0.0f) ? 0.5f : -0.5f));
-}
-
-/* I = c1 * I_nom + c0 [A]; wynik w uA. */
-static int32_t cal_iin_ua(int32_t nom_ua)
-{
-    const float c0 = param_f32(MPC_PARAM_CAL_ISENS_C0, 0.0f);
-    const float c1 = param_f32(MPC_PARAM_CAL_ISENS_C1, 1.0f);
-    const float i = c1 * (float)nom_ua + c0 * 1.0e6f;
-    return (int32_t)(i + ((i >= 0.0f) ? 0.5f : -0.5f));
-}
-
 bool node_sensors_channel(uint8_t qty, int32_t *value, uint8_t *flags)
 {
     if (!node_sensors_channel_active(qty)) { return false; }
@@ -139,9 +114,9 @@ bool node_sensors_channel(uint8_t qty, int32_t *value, uint8_t *flags)
     *flags = 0u;
     *value = 0;
     switch (qty) {
-        case MPC_QTY_SUPPLY_VOLTAGE: *value = cal_vin_mv(a->vin_mv); valid = a->valid; break;
+        case MPC_QTY_SUPPLY_VOLTAGE: *value = a->vin_mv; valid = a->valid; break;
         case MPC_QTY_SUPPLY_CURRENT:
-            *value = cal_iin_ua(a->iin_ua);
+            *value = a->iin_ua;   /* po kalibracji (node_adc, ADR 0006) */
             valid = a->valid;
             /* Nasycenie INA186: wartosc ograniczona przez tor pomiarowy. RANGE_WARN
              * wymaga zdolnosci RANGE_LIMITS (TLM-006), stad CLAMPED (ADR 0005). */

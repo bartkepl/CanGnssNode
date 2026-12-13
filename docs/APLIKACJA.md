@@ -5,7 +5,7 @@ startu, protokół widoczny na magistrali, rozmieszczenie pamięci i mechanizmy
 niezawodności. Decyzje uzasadniają ADR-y w [adr/](adr/), a kolejność etapów
 określa [PLAN.md](PLAN.md) §7.
 
-**Stan:** etap E2, obraz `app-v0.1` build 2. Protokół: CanBusCommon profil 2,
+**Stan:** etap E2, obraz `app-v0.1` build 3. Protokół: CanBusCommon profil 2,
 rewizja 2.1, `DEVICE_TYPE` 0x0003, adres domyślny 0x20.
 
 ## 1. Budowa
@@ -21,7 +21,7 @@ węzła.
 | `wsc_can` | kolejki CAN, liczniki, odzysk po bus-off | MPCC @ 351806e (`TX_FRAMES` przy `TXOK`) |
 | `wsc_clock` | LSE (bypass z MFP MCP79410) i autotrim MSI | MPCC @ 351806e |
 | `wsc_mcp79410` | RTC: start, wyjście 32,768 kHz, czas | MPCC @ 351806e |
-| `wsc_config`, `wsc_nvm_flash` | parametry z `device.yaml`, zapis w ostatniej stronie flash | MPSWP @ 8a686e9 |
+| `wsc_config`, `wsc_nvm_flash` | parametry z `device.yaml`, zapis w ostatniej stronie flash | MPSWP @ 8a686e9; zakresy typów bez znaku porównywane bez znaku (ADR 0006) |
 | `wsc_safety` | obsługa wyjątków CPU, rekord usterek w `.noinit`, PVD, zapas stosu | MPSWP @ 8a686e9 |
 | `wsc_watchdog` | IWDG, 4 s | MPSWP @ 8a686e9 |
 | `wsc_sched` | planista zadań cyklicznych | MPSWP @ 8a686e9 |
@@ -29,7 +29,7 @@ węzła.
 | `wsc_status` | obraz `GET_STATUS`, alarm krytyczny | MPSWP @ 8a686e9, źródła stanu z `node_sensors` |
 | `node_sensors` | stan czujników, kanały telemetrii, odczyty `READ_SENSOR` | własny |
 | `node_timesync` | odbiorca `SET_TIME_SYNC` (zdolność `TIME_SYNC`) | własny |
-| `node_adc` | napięcie i prąd zasilania, VDDA, temperatura MCU | własny |
+| `node_adc` | napięcie i prąd zasilania z kalibracją i oknem kalibracyjnym, VDDA, temperatura MCU | własny ([ADR 0006](adr/0006-kalibracja-torow-mcu.md)) |
 | `gnss_port`, `gnss_nmea` | NMEA po USART2 (DMA), PPS na TIM2_CH2, PMTK | własny |
 | `protocol_gen` | tablice i stałe z `device.yaml` | generowany (`common/protocol/generate.py`) |
 
@@ -142,6 +142,7 @@ Pełny zestaw docelowy z `device.yaml` to 0x001237FF.
 | 0x81 | `GET_GNSS_TIME` | 7 B: UNIX, ms, jakość |
 | 0x82 | `GET_SKY` | `STREAM` 8 B |
 | 0x83 | `GNSS_RESTART` | bajt 0xC5, typ 1–4 (PMTK101–104) |
+| 0x85 | `CAL_POINT` | punkt kalibracji toru zasilania (§4.7) |
 | pozostałe | — | `ERR_UNKNOWN_CMD`, w tym `MAG_CAL` (E5), opcode'y wycofane 0x0E–0x11 i zakres bootloadera 0x70–0x7F |
 
 `WRITE_PARAM` (0x05) odrzuca zapis w tej kolejności:
@@ -163,7 +164,7 @@ pełne 7 B.
 
 ### 4.3 Parametry
 
-Wartości wszystkich 33 parametrów z `device.yaml` są w NVM. Na magistrali
+Wartości wszystkich 34 parametrów z `device.yaml` są w NVM. Na magistrali
 odsłonięte są te, których funkcja jest częścią obrazu
 ([ADR 0005](adr/0005-baza-aplikacji-mpswp.md) pkt 4):
 
@@ -178,6 +179,7 @@ odsłonięte są te, których funkcja jest częścią obrazu
 | 0x0A | `HEARTBEAT_PERIOD` | okres HEARTBEAT |
 | 0x34–0x35 | `CAL_VIN_C0`, `CAL_VIN_C1` | `V = c1 · V_nom + c0` w kanale `SUPPLY_VOLTAGE` |
 | 0x36–0x37 | `CAL_ISENS_C0`, `CAL_ISENS_C1` | `I = c1 · I_nom + c0` w kanale `SUPPLY_CURRENT` |
+| 0x38 | `CAL_DATE` | czas UNIX ostatniej kalibracji; wpisuje go `CAL_POINT` |
 
 Parametry odsłaniane w kolejnych etapach:
 
@@ -292,6 +294,71 @@ utrzymuje się przez 3600 s od przyjęcia.
 `SET_TIME` (0x0A) ustawia zegar, ale nie jest synchronizacją osi czasu:
 nie zmienia `TIME_SOURCE`.
 
+### 4.7 Kalibracja torów zasilania
+
+Decyzję i procedurę opisuje [ADR 0006](adr/0006-kalibracja-torow-mcu.md),
+a wyniki trafiają do protokołu według
+[szablonu](pomiary/kalibracja-SZABLON.md). Model jest liniowy:
+`y = c1 · y_nom + c0`. Korekcja działa w `node_adc`, więc telemetria,
+`READ_AVG` i `READ_SENSOR` widzą tę samą wartość.
+
+Wartość nominalna jest liczona bez obcinania, z krokiem ok. 2,2 mV
+i 2 µA.
+
+**`CAL_POINT` (0x85).**
+
+- ARG = 0x12 (`SUPPLY_VOLTAGE`) albo 0x13 (`SUPPLY_CURRENT`); każdy tor
+  kalibruje się osobno.
+- Dane 5 B:
+  - `[0]` punkt: 0 = A, 1 = B;
+  - `[1]` wskazanie miernika, i32 w mV albo µA.
+- Odpowiedź 6 B:
+  - `[0]` średnia nominalna z okna 16 ostatnich pomiarów, i32;
+  - `[4]` rozrzut okna, max − min, u16.
+- Po punkcie B węzeł:
+  1. liczy c1 i c0;
+  2. wpisuje `CAL_*_C0/C1` i `CAL_DATE`;
+  3. nadaje trzy zdarzenia `CONFIG_CHANGED`.
+
+  Gdy którykolwiek współczynnik wychodzi poza zakres, nic nie jest
+  zapisywane.
+- Trwałość daje dopiero `SAVE_CONFIG`.
+
+| Kod | Kiedy |
+|---|---|
+| `ERR_READONLY` | `CAL_LOCK` = 1 |
+| `ERR_NOT_READY` | niepełne okno (pierwsze 16 s), pomiar nasycony w oknie, punkt B bez A, para starsza niż 10 min |
+| `ERR_OUT_OF_RANGE` | punkty bliżej niż 1 V albo 2 mA, współczynnik poza zakresem parametru |
+| `ERR_BAD_PARAM` | inny kanał, dane krótsze niż 5 B, numer punktu > 1 |
+
+**Przebieg dla jednego toru** (jeden multimetr):
+
+1. `WRITE_PARAM` `CAL_LOCK` = 0.
+2. Punkt A:
+   - ustawić warunki;
+   - odczekać, aż multimetr i węzeł uśrednią 16 s;
+   - `CAL_POINT` A ze wskazaniem multimetru.
+
+   Przy dużym rozrzucie punkt się powtarza.
+3. Punkt B tak samo. W odpowiedzi węzeł podaje swoją średnią, a nowe
+   współczynniki można odczytać `READ_PARAM`.
+4. Sprawdzenie w trzecim punkcie: odczyt telemetrii po kalibracji wobec
+   multimetru.
+5. `WRITE_PARAM` `CAL_LOCK` = 1, potem `SAVE_CONFIG`.
+
+**Punkty kalibracji:**
+
+| Tor | Multimetr | Punkt A | Punkt B | Sprawdzenie |
+|---|---|---|---|---|
+| napięcie | na katodzie D7 (`V_zas`) | 9 V | 24 V | 12 V |
+| prąd | szeregowo w zasilaniu, 12 V | bez obciążenia | 150 Ω na 3,3 V z J2 | 24 V |
+
+Wskazanie zasilacza nie jest używane.
+
+Kalibracja ginie przy aktualizacji zmieniającej liczbę parametrów i po
+`LOAD_DEFAULTS`. Współczynniki przywraca się wtedy z protokołu
+(`WRITE_PARAM` 0x34–0x38 przy `CAL_LOCK` = 0) albo kalibruje od nowa.
+
 ## 5. Pamięć
 
 | Obszar | Adres | Rozmiar | Zawartość |
@@ -319,8 +386,8 @@ w `device.yaml` oznacza więc powrót do wartości domyślnych po aktualizacji.
 rekordu się nie zgadza i rekord jest zakładany od nowa.
 
 Bootloader po każdym resecie używa RAM 0x20000000–0x20000694 (`.data`,
-`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x20000CC4
-(mapa linkera obrazu E2), więc się nie nakładają. Każde zmniejszenie
+`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x20000DA8
+(mapa linkera obrazu E2 build 3), więc się nie nakładają. Każde zmniejszenie
 `.data` + `.bss` aplikacji poniżej 0x694 B wymaga ponownego sprawdzenia
 mapy.
 
@@ -344,7 +411,7 @@ badania trafia do `MANIFEST.txt` wydania.
 
 **Przebieg:**
 
-1. Obraz `releases/app-v0.1-build2` wgrany przez CanSensorHub. Pierwsza
+1. Obraz `releases/app-v0.1-build3` wgrany przez CanSensorHub. Pierwsza
    aktualizacja z działającej aplikacji przez `ENTER_BOOTLOADER`.
 2. `BOOT`:
    - `POST_MASK` = 0;
@@ -354,7 +421,8 @@ badania trafia do `MANIFEST.txt` wydania.
    Kolejno poziomy `readonly`, `write` i `full`, węzeł 0x20.
 4. Zapis konfiguracji: `WRITE_PARAM` `TELEMETRY_PERIOD`, `SAVE_CONFIG`,
    zanik zasilania. Wartość ma się zachować.
-5. Doba pracy: liczniki strat i bus-off zerowe, brak resetów.
+5. Kalibracja torów zasilania według §4.7 i protokół w `docs/pomiary/`.
+6. Doba pracy: liczniki strat i bus-off zerowe, brak resetów.
 
 Obraz E2 nie jest wzorcem czasu. Kontrole SYN-001, SYN-002 i SYN-004
 dotyczą wzorca i nabierają znaczenia dopiero przy `TIME_SOURCE` w E4.
@@ -378,3 +446,15 @@ Kontrole SYN-003 i SYN-005 sprawdzają w E2, że węzeł nie nadaje
   - odbiór `SET_TIME_SYNC`;
   - wykrywanie konfliktu adresów;
   - `CRITICAL_ALARM`, `CONFIG_CHANGED`.
+
+## 9. Zmiany w obrazie E2 build 3
+
+- Kalibracja torów zasilania liczona w węźle: `CAL_POINT` (0x85),
+  `CAL_DATE` (0x38), korekcja w `node_adc` (ADR 0006).
+- Przeliczenie napięcia i prądu bez obcinania. Build 2 obcinał do pełnych
+  mV na pinie ADC, co dawało krok 11 mV i 10 µA.
+- `wsc_config` porównuje zakresy parametrów bez znaku bez znaku. Bez tej
+  poprawki zapis parametru u32 o granicy powyżej INT32_MAX był zawsze
+  odrzucany.
+- Liczba parametrów 33 → 34. Pierwszy start po aktualizacji przywraca
+  wartości domyślne.
