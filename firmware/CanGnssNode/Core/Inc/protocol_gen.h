@@ -25,7 +25,7 @@ extern "C" {
 #define MPC_DEVICE_TYPE       0x0003u
 #define MPC_DEVICE_NAME       "CanGnssNode"
 #define MPC_FW_VERSION_MAJOR  0u
-#define MPC_FW_VERSION_MINOR  1u
+#define MPC_FW_VERSION_MINOR  0u
 #define MPC_HW_VERSION_MAJOR  1u
 #define MPC_HW_VERSION_MINOR  0u
 #define MPC_BUILD_REVISION    1u

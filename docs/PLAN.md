@@ -158,6 +158,17 @@ resecie zapewniają rezystory na płytce.
 Każdy obraz wgrany na sprzęt trafia przed wgraniem do `releases/` wraz
 z `MANIFEST.txt`, według zasad wspólnych dla rodziny węzłów.
 
+Procedurę E1 opisuje [E1_URUCHOMIENIE.md](E1_URUCHOMIENIE.md). Obraz
+uruchomieniowy `app-v0.0` (`node_app.c`) nadaje wyłącznie ramki CanBusCommon
+i zgłasza w `CAPABILITIES` tylko zaimplementowane zdolności (TELEMETRY, RTC,
+BOOTLOADER, COUNTERS, GNSS). Obserwacje etapu są dostępne z magistrali:
+`BOOT`, `HEARTBEAT`, `GET_STATUS`, `GET_COUNTERS`, telemetria zasilania i GNSS,
+`SENSOR_FAULT` / `SENSOR_BACK` dla GNSS i FXOS8700CQ, `READ_FIX`, `GET_SKY`
+i `GET_GNSS_TIME` (przyporządkowanie NMEA do PPS). Moduły `wsc_can`,
+`wsc_clock` i `wsc_mcp79410` pochodzą z MPCC i w E2 przechodzą do bazy
+wspólnej z CanGeigerProbe; `TX_FRAMES` jest liczone przy `TXOK = 1` już
+w obrazie E1.
+
 ## 8. Konfiguracja CubeMX — stan
 
 ### 8.1 Aplikacja — `firmware/CanGnssNode/CanGnssNode.ioc`
