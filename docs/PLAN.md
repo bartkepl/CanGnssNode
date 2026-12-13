@@ -1,6 +1,6 @@
 # Plan realizacji oprogramowania
 
-**Stan na: 2026-11-15** · Dotyczy: firmware aplikacji i bootloadera węzła,
+**Stan na: 2026-12-13** · Dotyczy: firmware aplikacji i bootloadera węzła,
 integracja z magistralą CanBusCommon (profil 2, rewizja 2.1).
 
 Dokument określa zakres, założenia i kolejność prac nad oprogramowaniem
@@ -24,11 +24,11 @@ wersji:
   (ADR 0008 CanBusCommon);
 - **wzorzec czasu magistrali** (`TIME_SOURCE`, ADR 0007 CanBusCommon):
   czas UTC z GNSS zdyscyplinowany impulsem PPS;
-- baza firmware wspólna z węzłem CanGeigerProbe i oparta na sprawdzonym
-  zestawie modułów MPCC (scheduler kooperacyjny, warstwa CAN z oczekiwaniem
-  na miejsce w kolejce, NVM we flashu, bezpieczeństwo i autotest, IWDG,
-  MCP79410, tor ADC z filtrem IQM i przeliczeniem ratiometrycznym względem
-  VREFINT) — plan bazy: [CanGeigerProbe `docs/PLAN.md`](https://github.com/bartkepl/CanGeigerProbe/blob/main/docs/PLAN.md);
+- baza firmware według aplikacji MPSWP ([ADR 0005](adr/0005-baza-aplikacji-mpswp.md)):
+  - moduły `wsc_*` przeniesione bez zmian logiki: planista, NVM we flashu,
+    bezpieczeństwo i autotest, IWDG, status;
+  - CAN, zegar i MCP79410 z MPCC;
+  - opis aplikacji: [APLIKACJA.md](APLIKACJA.md);
 - warstwa specyficzna: odbiornik GNSS, IMU, wykrywanie sytuacji;
 - odbiór warstwy wspólnej testerem zgodności `canconf`.
 
@@ -146,7 +146,7 @@ resecie zapewniają rezystory na płytce.
 |---|---|---|
 | **E0** Specyfikacja | podmoduł `common/`; `device.yaml`, generacja i walidacja; projekty CubeIDE aplikacji i bootloadera; ten plan i ADR-y; parser NMEA z testami uruchamianymi na PC | walidator bez błędów, `generate.py --check` aktualne, testy parsera zaliczone |
 | **E1** Uruchomienie sprzętu | jak w planie bazy, a ponadto: komunikacja z L76-L, PPS, `WHO_AM_I` FXOS8700CQ, zasilanie wsteczne IMU z linii I2C przy `IMU_EN` = 0, przyporządkowanie zdania NMEA do zbocza PPS | ramki na magistrali, aplikacja wgrana przez bootloader CAN |
-| **E2** Warstwa wspólna | moduły bazy; `TX_FRAMES` liczone przy zakończeniu nadania z `TXOK = 1`, a nie przy zleceniu (ADR 0008 CanBusCommon, pkt 4) | `canconf` poziom `full`: 0 FAIL; obraz `app-v0.1` w `releases/` |
+| **E2** Warstwa wspólna | moduły bazy MPSWP (ADR 0005); parametry w NVM, pełny zestaw komend wspólnych, odbiorca `SET_TIME_SYNC`, wykrywanie konfliktu adresów; `TX_FRAMES` liczone przy zakończeniu nadania z `TXOK = 1`, a nie przy zleceniu (ADR 0008 CanBusCommon, pkt 4) | `canconf` poziom `full`: 0 FAIL; obraz `app-v0.1` w `releases/` |
 | **E3** GNSS | konfiguracja PMTK, telemetria nawigacyjna, `READ_FIX`, `GET_SKY`, zdarzenia rozwiązania, `SENSOR_FAULT` przy braku NMEA, pomiar TTFF | rozwiązanie w obudowie z insertem; CanSensorLoggerPi rejestruje bez zmian w rejestratorze |
 | **E4** Wzorzec czasu, poziom 1 | podstawa czasu TIM2, dyscyplina RTC, `SET_TIME_SYNC`, holdover, wybór źródła, status | `canconf`: SYN-001, SYN-002, SYN-004, SYN-005, CMD-010, CMD-016 PASS; MPSWP i MPCC zgodne z czasem hosta do 1 s |
 | **E4b** Wzorzec czasu, poziom 2 | TTCM, `TIME_SYNC` + `TIME_FOLLOW_UP`, pomiar analizatorem | odchyłka odbiorcy od PPS ≤ 50 µs (p99) |
@@ -164,10 +164,49 @@ i zgłasza w `CAPABILITIES` tylko zaimplementowane zdolności (TELEMETRY, RTC,
 BOOTLOADER, COUNTERS, GNSS). Obserwacje etapu są dostępne z magistrali:
 `BOOT`, `HEARTBEAT`, `GET_STATUS`, `GET_COUNTERS`, telemetria zasilania i GNSS,
 `SENSOR_FAULT` / `SENSOR_BACK` dla GNSS i FXOS8700CQ, `READ_FIX`, `GET_SKY`
-i `GET_GNSS_TIME` (przyporządkowanie NMEA do PPS). Moduły `wsc_can`,
-`wsc_clock` i `wsc_mcp79410` pochodzą z MPCC i w E2 przechodzą do bazy
-wspólnej z CanGeigerProbe; `TX_FRAMES` jest liczone przy `TXOK = 1` już
-w obrazie E1.
+i `GET_GNSS_TIME` (przyporządkowanie NMEA do PPS). `TX_FRAMES` jest liczone
+przy `TXOK = 1` już w obrazie E1.
+
+### Stan etapów (2026-12-13)
+
+| Etap | Stan |
+|---|---|
+| E0 | zakończony |
+| E1 | w toku |
+| E2 | oprogramowanie gotowe, odbiór na sprzęcie niewykonany |
+
+**E1.** Wyniki są w [pomiary/E1.md](pomiary/E1.md).
+
+Zaliczone:
+
+- bootloader;
+- wgranie przez CAN;
+- `BOOT`, POST;
+- telemetria zasilania i temperatury.
+
+L76-L wlutowany: odbiornik nadaje NMEA, liczba satelitów jest `VALID`.
+
+Pozostaje:
+
+- porównanie z przyrządami (kroki 6.2–6.4);
+- PPS i przyporządkowanie NMEA do zbocza;
+- FXOS8700CQ i zasilanie wsteczne IMU, do czasu wlutowania układu;
+- wyjście do bootloadera z aplikacji (krok 4.4).
+
+**E2.** Obraz `app-v0.1-build2`. Bazę określa
+[ADR 0005](adr/0005-baza-aplikacji-mpswp.md), opis zawiera
+[APLIKACJA.md](APLIKACJA.md).
+
+Kompilacja Release: 0 błędów, 0 ostrzeżeń, 36 644 B kodu. Pliki nowe
+i zmienione bez ostrzeżeń także przy `-Wextra -Wconversion -Wshadow`.
+
+W obrazie poprawiono dwa błędy E1:
+
+- wysokość nad elipsoidą zamiast nad geoidą;
+- `CLAMPED` zamiast `RANGE_WARN` przy nasyceniu INA186.
+
+Odbiór według [APLIKACJA.md](APLIKACJA.md) §7: wgranie przez Hub,
+`canconf full`, zapis konfiguracji, doba pracy.
 
 ## 8. Konfiguracja CubeMX — stan
 
@@ -211,3 +250,19 @@ Poza CubeMX: folder połączony `Core/Common` → `common/bootloader`,
 - **Zakres INA186** — przy wejściu 7 V i pełnym poborze odbiornika tor
   prądu zbliża się do nasycenia (ok. 30 mA); sprawdzenie w E1.
 - **Podciągnięcie R18** wyjścia MFP — jak w planie bazy.
+- **Częstotliwość MSI po autotrimie.** Okres telemetrii w E1 odbiega od
+  nominału o ok. 400–500 ppm.
+
+  Hipoteza: MSIPLL zamyka pętlę na 122 × 32 768 Hz = 3 997 696 Hz, czyli
+  −576 ppm od 4 MHz. SysTick i okresy zadań są wtedy liczone w tej
+  podstawie.
+
+  Rozstrzyga okres PPS zmierzony w TIM2: przy prawdziwej hipotezie
+  ok. 3 997 696 taktów. Przed E4 podstawa czasu ma być liczona
+  z rzeczywistej częstotliwości.
+- **Zapas RAM między bootloaderem a `.noinit`.** Rekord usterek aplikacji
+  leży pod 0x20000CC4, a bootloader zajmuje RAM do 0x20000694. Zmiana
+  rozmiaru `.data` i `.bss` aplikacji wymaga sprawdzenia mapy.
+
+  Rozwiązanie trwałe: stały adres `.noinit` w skrypcie linkera, powyżej
+  obszaru bootloadera.

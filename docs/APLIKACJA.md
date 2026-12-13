@@ -1,0 +1,380 @@
+# Aplikacja CanGnssNode — opis oprogramowania
+
+Dokument opisuje aplikację węzła w stanie bieżącego etapu: budowę, sekwencję
+startu, protokół widoczny na magistrali, rozmieszczenie pamięci i mechanizmy
+niezawodności. Decyzje uzasadniają ADR-y w [adr/](adr/), a kolejność etapów
+określa [PLAN.md](PLAN.md) §7.
+
+**Stan:** etap E2, obraz `app-v0.1` build 2. Protokół: CanBusCommon profil 2,
+rewizja 2.1, `DEVICE_TYPE` 0x0003, adres domyślny 0x20.
+
+## 1. Budowa
+
+Warstwa aplikacji ma układ aplikacji MPSWP
+([ADR 0005](adr/0005-baza-aplikacji-mpswp.md)). Moduły `wsc_*` należą do
+rodziny wspólnej dla węzłów; moduły `node_*` i `gnss_*` są właściwe dla tego
+węzła.
+
+| Moduł | Rola | Pochodzenie |
+|---|---|---|
+| `wsc_app` | rozdzielnik komend, zadania cykliczne, start, pętla główna | układ wg MPSWP, treść własna |
+| `wsc_can` | kolejki CAN, liczniki, odzysk po bus-off | MPCC @ 351806e (`TX_FRAMES` przy `TXOK`) |
+| `wsc_clock` | LSE (bypass z MFP MCP79410) i autotrim MSI | MPCC @ 351806e |
+| `wsc_mcp79410` | RTC: start, wyjście 32,768 kHz, czas | MPCC @ 351806e |
+| `wsc_config`, `wsc_nvm_flash` | parametry z `device.yaml`, zapis w ostatniej stronie flash | MPSWP @ 8a686e9 |
+| `wsc_safety` | obsługa wyjątków CPU, rekord usterek w `.noinit`, PVD, zapas stosu | MPSWP @ 8a686e9 |
+| `wsc_watchdog` | IWDG, 4 s | MPSWP @ 8a686e9 |
+| `wsc_sched` | planista zadań cyklicznych | MPSWP @ 8a686e9 |
+| `wsc_selftest` | POST i autotest okresowy | MPSWP @ 8a686e9 + porównanie z metadanymi bootloadera |
+| `wsc_status` | obraz `GET_STATUS`, alarm krytyczny | MPSWP @ 8a686e9, źródła stanu z `node_sensors` |
+| `node_sensors` | stan czujników, kanały telemetrii, odczyty `READ_SENSOR` | własny |
+| `node_timesync` | odbiorca `SET_TIME_SYNC` (zdolność `TIME_SYNC`) | własny |
+| `node_adc` | napięcie i prąd zasilania, VDDA, temperatura MCU | własny |
+| `gnss_port`, `gnss_nmea` | NMEA po USART2 (DMA), PPS na TIM2_CH2, PMTK | własny |
+| `protocol_gen` | tablice i stałe z `device.yaml` | generowany (`common/protocol/generate.py`) |
+
+## 2. Start
+
+Kolejność w `wsc_app_init()`, wywoływanej po inicjalizacji peryferiów
+CubeMX:
+
+1. `wsc_safety_early_init`:
+   - pułapka dzielenia przez zero;
+   - osobne procedury obsługi wyjątków;
+   - malowanie stosu;
+   - PVD na progu ok. 2,9 V;
+   - odczyt rekordu usterek i licznik startów.
+2. POST (`wsc_selftest_post`):
+   - test marszowy SRAM2 i bufora w SRAM1;
+   - CRC32 obrazu wobec metadanych bootloadera;
+   - wzorzec CRC całego obszaru programu;
+   - ścieżka ALU;
+   - zakres zegara.
+3. Przyczyna resetu z `RCC_CSR`, a potem skasowanie flag. Bootloader flag
+   nie kasuje, bo przechodzi do aplikacji skokiem, bez resetu.
+4. Parametry z NVM. Gdy brak ważnej strony, wartości domyślne. Adres węzła
+   z `NODE_ID`, transceiver w trybie normalnym, terminacja według
+   `CAN_TERMINATION`.
+5. MCP79410: start oscylatora i wyjście 32,768 kHz. Potem LSE w trybie
+   bypass i autotrim MSI (MSIPLL).
+6. Sonda FXOS8700CQ: zasilenie, `WHO_AM_I`, wyłączenie. Do etapu E5 IMU
+   pozostaje bez zasilania.
+7. Start ADC, portu GNSS, odbiorcy osi czasu i CAN.
+8. Zdarzenie `BOOT`, a po nim `SENSOR_FAULT` dla czujnika zadeklarowanego,
+   który nie odpowiada.
+9. Zadania cykliczne, a na końcu watchdog: po wszystkich operacjach
+   blokujących.
+
+## 3. Pętla główna i zadania
+
+Każda iteracja `wsc_app_run()` wykonuje kolejno:
+
+- odświeżenie watchdoga;
+- kontrolę i odzysk CAN;
+- obsługę żądań;
+- `gnss_port_poll`, `node_sensors_run`, `node_timesync_run`;
+- odświeżenie statusu co 200 ms;
+- nadawanie;
+- planistę zadań.
+
+Przy `LOW_POWER` = 1 rdzeń zasypia (`WFI`) do najbliższego przerwania.
+Przerwania budzące to: SysTick co 1 ms, CAN, DMA i PPS.
+
+| Zadanie | Okres | Treść |
+|---|---|---|
+| telemetria | `TELEMETRY_PERIOD` (2000 ms) | kanały aktywne. Przy pierwszym wywołaniu najpierw sondowanie konfliktu adresów |
+| HEARTBEAT | `HEARTBEAT_PERIOD` (10 000 ms) | diagnostyka cykliczna; dokończenie autotrimu, gdy LSE pojawiło się później |
+| autotest | 2000 ms | porcja CRC obszaru programu (4096 słów), test bufora RAM, licznik korekt ECC |
+| pomiar ADC | `MEASURE_PERIOD` (1000 ms) | sekwencja 4 kanałów, 16× nadpróbkowanie |
+
+**Konflikt adresów.** Przed pierwszą telemetrią węzeł wysyła `PING` pod
+własny adres i przez 250 ms czeka na odpowiedź. Odpowiedź oznacza inny
+węzeł o tym samym adresie. Węzeł nadaje wtedy `ADDR_CONFLICT`, ustawia
+flagę w `GET_STATUS_EXT` i wstrzymuje telemetrię. Komendy obsługuje dalej.
+Adresu nie zmienia samoczynnie.
+
+## 4. Protokół
+
+### 4.1 Zdolności
+
+`CAPABILITIES` = **0x000237FF**. Zgłoszone są wyłącznie zdolności
+zaimplementowane w obrazie:
+
+| Zgłoszone | Bity |
+|---|---|
+| `TELEMETRY`, `SENSORS`, `PARAMS_NV`, `RTC`, `BOOTLOADER`, `TIME_SYNC`, `LIST_PARAMS`, `LIST_CHANNELS`, `COUNTERS`, `SELF_TEST`, `CAL_LOCK`, `ADDR_CONFLICT_DETECT`, `STATUS_EXT`, `GNSS` | 0–10, 12, 13, 17 |
+
+| Niezgłoszone | Kiedy dojdzie |
+|---|---|
+| `TIME_SOURCE` (bit 20) | E4 |
+| `TIME_SYNC_PRECISE` (bit 21) | E4b |
+| `RANGE_LIMITS`, `SENSOR_FUSION`, `OUTPUTS`, `DISPLAY` | nie dotyczą węzła |
+
+Pełny zestaw docelowy z `device.yaml` to 0x001237FF.
+
+### 4.2 Komendy
+
+| Opcode | Komenda | Odpowiedź |
+|---|---|---|
+| 0x00 | `PING` | OK |
+| 0x01 | `GET_INFO` | `STREAM` 28 B |
+| 0x02 | `READ_AVG` | flagi + wartość; kanał spoza listy → `ERR_BAD_PARAM` |
+| 0x03 | `READ_SENSOR` | `STREAM`, rekordy 6 B; czujnik nieobecny lub w awarii → `ERR_SENSOR_ABSENT`; bez danych → `ERR_NOT_READY` |
+| 0x04 | `READ_PARAM` | wartość według typu; parametr nieodsłonięty → `ERR_BAD_PARAM` |
+| 0x05 | `WRITE_PARAM` | szczegóły pod tabelą |
+| 0x06 | `LIST_SENSORS` | `STREAM`, rekordy 2 B |
+| 0x07 | `SAVE_CONFIG` | OK; błąd zapisu → `ERR_BUSY` i flaga `NVM_ERROR` |
+| 0x08 | `LOAD_DEFAULTS` | bajt 0x5A; parametry działające w biegu stosowane od razu |
+| 0x09 | `GET_TIME` | 7 B binarnie z MCP79410 |
+| 0x0A | `SET_TIME` | 7 B; pola poza zakresem → `ERR_OUT_OF_RANGE` |
+| 0x0B | `GET_STATUS` | 7 B |
+| 0x0C | `RESET` | bajt 0xA5; OK, reset po 60 ms |
+| 0x0D | `ENTER_BOOTLOADER` | bajt 0xB0; OK, znacznik w SRAM2, reset po 200 ms |
+| 0x12 | `GET_CAPABILITIES` | u32 |
+| 0x13 | `LIST_PARAMS` | `STREAM`, rekordy 3 B, tylko parametry odsłonięte |
+| 0x14 | `LIST_CHANNELS` | `STREAM`, rekordy 2 B, bit 0 = kanał aktywny |
+| 0x15 | `SET_TIME_SYNC` | bez odpowiedzi (§4.6) |
+| 0x16 | `GET_COUNTERS` | `STREAM` 16 B |
+| 0x20 | `GET_STATUS_EXT` | `STREAM` 13 B |
+| 0x21 | `SELF_TEST` | OK + maska wyników (jak POST) |
+| 0x22 | `CLEAR_COUNTERS` | OK |
+| 0x80 | `READ_FIX` | `STREAM` 32 B; bez epoki → `ERR_NOT_READY` |
+| 0x81 | `GET_GNSS_TIME` | 7 B: UNIX, ms, jakość |
+| 0x82 | `GET_SKY` | `STREAM` 8 B |
+| 0x83 | `GNSS_RESTART` | bajt 0xC5, typ 1–4 (PMTK101–104) |
+| pozostałe | — | `ERR_UNKNOWN_CMD`, w tym `MAG_CAL` (E5), opcode'y wycofane 0x0E–0x11 i zakres bootloadera 0x70–0x7F |
+
+`WRITE_PARAM` (0x05) odrzuca zapis w tej kolejności:
+
+- `ERR_BAD_PARAM` — parametr nieodsłonięty albo za krótki ładunek;
+- `ERR_READONLY` — parametr tylko do odczytu albo parametr kalibracyjny
+  przy `CAL_LOCK` = 1;
+- `ERR_OUT_OF_RANGE` — wartość spoza min–max.
+
+Po udanym zapisie węzeł:
+
+1. odpowiada z dotychczasowego adresu;
+2. stosuje parametr;
+3. nadaje `CONFIG_CHANGED`.
+
+Odpowiedzi `STREAM` powtarzają `ARG` żądania. Segmenty pośrednie transferów
+rekordowych niosą całkowitą liczbę rekordów, a transferów bez rekordów —
+pełne 7 B.
+
+### 4.3 Parametry
+
+Wartości wszystkich 33 parametrów z `device.yaml` są w NVM. Na magistrali
+odsłonięte są te, których funkcja jest częścią obrazu
+([ADR 0005](adr/0005-baza-aplikacji-mpswp.md) pkt 4):
+
+| Id | Parametr | Działanie w obrazie E2 |
+|---|---|---|
+| 0x01 | `NODE_ID` | adres od razu po odpowiedzi |
+| 0x02 | `TELEMETRY_PERIOD` | okres zadania telemetrii |
+| 0x03 | `MEASURE_PERIOD` | okres pomiaru ADC; okno startowe statusu = 2 okresy, nie mniej niż 5 s |
+| 0x04 | `CAN_TERMINATION` | rezystor 120 Ω (PA10) |
+| 0x07 | `LOW_POWER` | `WFI` w pętli głównej |
+| 0x09 | `CAL_LOCK` | blokada zapisu parametrów kalibracyjnych (domyślnie 1) |
+| 0x0A | `HEARTBEAT_PERIOD` | okres HEARTBEAT |
+| 0x34–0x35 | `CAL_VIN_C0`, `CAL_VIN_C1` | `V = c1 · V_nom + c0` w kanale `SUPPLY_VOLTAGE` |
+| 0x36–0x37 | `CAL_ISENS_C0`, `CAL_ISENS_C1` | `I = c1 · I_nom + c0` w kanale `SUPPLY_CURRENT` |
+
+Parametry odsłaniane w kolejnych etapach:
+
+| Etap | Parametry |
+|---|---|
+| E3 | 0x10, 0x12–0x18: GNSS i uśrednianie |
+| E4 | 0x0B, 0x0C, 0x19: wzorzec czasu |
+| E5 | 0x11, 0x20–0x25, 0x30–0x33: IMU, kompas, orientacja montażu |
+
+Zmiana parametru działa od razu. Trwała jest dopiero po `SAVE_CONFIG`.
+
+### 4.4 Telemetria
+
+Ramka 8 B:
+
+| Pole | Treść |
+|---|---|
+| `seq` | licznik liczony według pozycji kanału |
+| flagi | `VALID`, liczba źródeł = 1 |
+| wartość | i32 |
+| `qual` | 0 |
+
+| Kanał | Wielkość | Jednostka | Uwagi |
+|---|---|---|---|
+| 0x50–0x51 | `LATITUDE`, `LONGITUDE` | 1e-7° | `VALID` przy ważnej pozycji z migawki młodszej niż 3 s |
+| 0x52 | `ALTITUDE` | 0,01 m | wysokość nad elipsoidą WGS84 ([ADR 0001](adr/0001-spojna-migawka-pozycji.md)) |
+| 0x53–0x54 | `SPEED`, `COURSE` | 0,01 m/s, 0,01° | |
+| 0x55 | `SATELLITES` | — | `VALID`, gdy płyną świeże epoki, także bez fixu |
+| 0x56 | `HDOP` | 0,01 | |
+| 0x57 | `FIX_TYPE` | — | |
+| 0x12 | `SUPPLY_VOLTAGE` | mV | z kalibracją `CAL_VIN_*` |
+| 0x13 | `SUPPLY_CURRENT` | µA | z kalibracją `CAL_ISENS_*`; `CLAMPED` przy nasyceniu INA186 |
+| 0x0A | `MCU_TEMP` | 0,01 °C | |
+| 0x0B | `VDDA` | mV | |
+
+Kanały IMU 0x66–0x69 nie mają źródła do etapu E5. Nie są nadawane,
+a `LIST_CHANNELS` zgłasza je jako nieaktywne. Kanały GNSS są nadawane od
+pierwszego cyklu, przy braku danych z `VALID` = 0.
+
+### 4.5 Zdarzenia
+
+| Źródło (OBJ) | Zdarzenie | Ładunek |
+|---|---|---|
+| 0x00 | `BOOT` | przyczyna resetu, `PROTO_VERSION`, `LAST_FAULT`, `FAULT_COUNT`, `BOOT_COUNT` (młodszy bajt), `POST_MASK` |
+| 0x00 | `HEARTBEAT` | uptime s, bus-off, błędy I2C, ramki porzucone, czujniki dostarczające dane, flagi `LSE`, `VDD_LOW`, `STACK_LOW`, `RESET_LOOP`, `SELFTEST`, `TIME_SYNCED` |
+| 0x00 | `BUS_RECOVERED` | — |
+| 0x00 | `CRITICAL_ALARM` | `SYS`, `ERR` w chwili narastającego zbocza warunku krytycznego |
+| 0x00 | `ADDR_CONFLICT` | adres |
+| 0x00 | `CONFIG_CHANGED` | id parametru, źródło 0 (CAN) |
+| 0x20, 0x21 | `SENSOR_FAULT` / `SENSOR_BACK` | — |
+
+Warunek krytyczny to:
+
+- żaden czujnik nie dostarcza danych po oknie startowym; albo
+- FPU jest wyłączone.
+
+### 4.6 Status i oś czasu
+
+**`GET_STATUS`.** Bitmapy `PRESENT` i `FAULT` mają pozycje według
+`mpc_sensor_ids`:
+
+| Pozycja | Czujnik |
+|---|---|
+| 0 | GNSS |
+| 1 | FXOS8700CQ |
+| 2 | ORIENTATION |
+| 3 | SUPPLY_MON |
+| 4 | MCU |
+
+Flagi bajtu SYS:
+
+- `SENSORS_OK` ⇔ NHEALTHY > 0;
+- `NO_SENSORS` ⇔ NHEALTHY = 0 po oknie startowym;
+- `I2C_OK` ⇔ MCP79410 odpowiedział przy starcie.
+
+Stany czujników w `LIST_SENSORS` i w bitmapach:
+
+| Czujnik | Stan |
+|---|---|
+| GNSS | obecny, gdy płyną poprawne linie NMEA; po 3 s bez nich awaria |
+| FXOS8700CQ | obecny albo w awarii według sondy przy starcie |
+| ORIENTATION | nieobecny (E5) |
+| SUPPLY_MON, MCU | obecne po pierwszym pomiarze |
+
+**`GET_STATUS_EXT`** (13 B):
+
+| Pole | Treść |
+|---|---|
+| `ERR2` | `ADDR_CONFLICT`, `CAL_LOCKED`, `TIME_UNSYNCED` (brak przyjętej synchronizacji od startu), `RESET_LOOP` |
+| uptime | s |
+| `BOOT_COUNT` | |
+| `LAST_FAULT` | |
+| `POST_MASK` | maska lepka z POST i testów okresowych |
+| `TIME_SOURCE` | 0xFF bez synchronizacji |
+| `TIME_AGE_S` | 0xFFFF bez synchronizacji |
+
+**`SET_TIME_SYNC`.** Węzeł przyjmuje ramkę od 4 B i nie odpowiada.
+
+Przyjęcie zależy od jakości źródła. Kolejność rangi, od najważniejszego:
+
+1. `FIX`;
+2. `PPS`;
+3. brak `HOLDOVER`.
+
+Źródło o niższej randze niż bieżące jest odrzucane. Wyjątek: bieżące
+źródło milczy dłużej niż dwa swoje zmierzone okresy.
+
+MCP79410 liczy pełne sekundy. Zapis jest więc odkładany do początku
+następnej sekundy, na podstawie pola `MS`. Bit `TIME_SYNCED` w HEARTBEAT
+utrzymuje się przez 3600 s od przyjęcia.
+
+`SET_TIME` (0x0A) ustawia zegar, ale nie jest synchronizacją osi czasu:
+nie zmienia `TIME_SOURCE`.
+
+## 5. Pamięć
+
+| Obszar | Adres | Rozmiar | Zawartość |
+|---|---|---|---|
+| bootloader | 0x08000000 | 14 KB | `CanGnssNode_BL` |
+| metadane bootloadera | 0x08003800 | 2 KB | `{magic "BLM1", app_len, app_crc32}`, zapisywane przy `VERIFY` |
+| aplikacja | 0x08004000 | do 238 KB | obraz; `VTOR` = 0x08004000 |
+| NVM | 0x0803F800 | 2 KB (strona 127) | parametry; nie kasowana przez `ERASE` bootloadera |
+| RAM (SRAM1) | 0x20000000 | 48 KB | `.data`, `.bss`, `.noinit`, stos 1 KB |
+| SRAM2 | 0x10000000 | 16 KB | znacznik wejścia do bootloadera, a poza nim obszar testu marszowego |
+
+**Strona NVM:** `[MAGIC "WSC1"][COUNT][wartości int32 × COUNT][suma]`,
+dopełniona do pełnych 8 B. Wartości są zapisane w kolejności
+`mpc_param_table`.
+
+Strona zostaje odrzucona, gdy:
+
+- `COUNT` różni się od liczby parametrów obrazu; albo
+- suma się nie zgadza.
+
+Węzeł startuje wtedy z wartościami domyślnymi. Zmiana liczby parametrów
+w `device.yaml` oznacza więc powrót do wartości domyślnych po aktualizacji.
+
+**`.noinit`.** Sekcja przeżywa reset miękki. Przy zaniku zasilania magic
+rekordu się nie zgadza i rekord jest zakładany od nowa.
+
+Bootloader po każdym resecie używa RAM 0x20000000–0x20000694 (`.data`,
+`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x20000CC4
+(mapa linkera obrazu E2), więc się nie nakładają. Każde zmniejszenie
+`.data` + `.bss` aplikacji poniżej 0x694 B wymaga ponownego sprawdzenia
+mapy.
+
+## 6. Niezawodność
+
+| Mechanizm | Działanie |
+|---|---|
+| watchdog IWDG | 4 s, zamrażany przy zatrzymaniu rdzenia w debugerze |
+| wyjątki CPU | NMI (z rozpoznaniem 2-bitowego błędu ECC flash), HardFault, MemManage, BusFault, UsageFault. Każdy zapisuje rodzaj i rejestry CFSR/HFSR/MMFAR/BFAR do `.noinit` i wykonuje czysty reset |
+| pętla resetów | `FAULT_COUNT` ≥ 3 → flaga `RESET_LOOP` w HEARTBEAT i `ERR2`; licznik zerowany po 30 s stabilnej pracy |
+| POST | `POST_MASK` w `BOOT`; wynik lepki, łączony z testami okresowymi |
+| test okresowy | CRC obszaru programu porcjami (pełny przebieg ok. 30 s), bufor RAM, licznik korekt ECC |
+| PVD | VDD < ok. 2,9 V → flaga `VDD_LOW` |
+| stos | zapas < 128 B → flaga `STACK_LOW` |
+| CAN | automatyczna retransmisja (ADR 0008 CanBusCommon); odzysk po bus-off z `BUS_RECOVERED` |
+
+## 7. Weryfikacja etapu
+
+Kryterium E2 to `canconf` na poziomie `full` z wynikiem 0 FAIL. Wynik
+badania trafia do `MANIFEST.txt` wydania.
+
+**Przebieg:**
+
+1. Obraz `releases/app-v0.1-build2` wgrany przez CanSensorHub. Pierwsza
+   aktualizacja z działającej aplikacji przez `ENTER_BOOTLOADER`.
+2. `BOOT`:
+   - `POST_MASK` = 0;
+   - `BOOT_COUNT` ≥ 1;
+   - `LAST_FAULT` = 0 po zimnym starcie.
+3. `canconf` przez adapter slcan (500 kbit/s), przy zamkniętym CanSensorHub.
+   Kolejno poziomy `readonly`, `write` i `full`, węzeł 0x20.
+4. Zapis konfiguracji: `WRITE_PARAM` `TELEMETRY_PERIOD`, `SAVE_CONFIG`,
+   zanik zasilania. Wartość ma się zachować.
+5. Doba pracy: liczniki strat i bus-off zerowe, brak resetów.
+
+Obraz E2 nie jest wzorcem czasu. Kontrole SYN-001, SYN-002 i SYN-004
+dotyczą wzorca i nabierają znaczenia dopiero przy `TIME_SOURCE` w E4.
+Kontrole SYN-003 i SYN-005 sprawdzają w E2, że węzeł nie nadaje
+`SET_TIME_SYNC` ani zdarzeń synchronizacji.
+
+## 8. Zmiany względem obrazu E1
+
+- Kanał `ALTITUDE` podaje wysokość nad elipsoidą, zgodnie z rejestrem
+  i ADR 0001. Obraz E1 podawał wysokość nad geoidą.
+- Nasycenie INA186 oznaczane jest flagą `CLAMPED` zamiast `RANGE_WARN`.
+- Kanały GNSS są nadawane od pierwszego cyklu telemetrii, a nie dopiero po
+  ustaleniu stanu odbiornika.
+- `BOOT` niesie `LAST_FAULT`, `FAULT_COUNT` i `BOOT_COUNT`; w E1 były to
+  zera.
+- Doszły:
+  - watchdog;
+  - parametry z NVM;
+  - komendy `READ_PARAM`, `WRITE_PARAM`, `SAVE_CONFIG`, `LOAD_DEFAULTS`,
+    `LIST_*`, `READ_SENSOR`, `GET_STATUS_EXT`, `SELF_TEST`;
+  - odbiór `SET_TIME_SYNC`;
+  - wykrywanie konfliktu adresów;
+  - `CRITICAL_ALARM`, `CONFIG_CHANGED`.
