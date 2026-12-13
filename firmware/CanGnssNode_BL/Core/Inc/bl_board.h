@@ -53,7 +53,10 @@
  *  CanGnssNode: CAN_R_CTRL = PA10 (terminacja split przez PhotoMOS GAQY212GS,
  *  HIGH = zalaczona), CAN_S = PA9 (ATA6561 STBY, LOW = praca normalna).
  *  PA5 (GPS_RST) i PB4 (IMU_EN) zostaja w stanie po resecie: odbiornik GNSS
- *  pracuje dalej, IMU pozostaje wylaczone przez R41.
+ *  pracuje dalej. PB4 po resecie jest NJTRST z wewnetrznym podciaganiem
+ *  (~40 kOhm) przeciw R41 100 kOhm do GND — ok. 2,3 V na bramce Q5, wiec IMU
+ *  jest ZASILONE przez caly czas pracy bootloadera (do inicjalizacji GPIO
+ *  w aplikacji). Stan nieszkodliwy: IMU nieadresowane, pobor < 1 mA.
  *
  *  UWAGA: bootloader zalacza terminacje BEZWARUNKOWO na czas swojej pracy
  *  (bl_core.c / enable_bus). Dla wezla w SRODKU magistrali oznacza to trzecie
