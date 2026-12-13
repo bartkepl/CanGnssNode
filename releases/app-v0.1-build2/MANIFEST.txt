@@ -1,0 +1,39 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.1
+ Build revision  : 2
+ Commit zrodla   : ac7c256   (common: 6f5bf52, base_hash 46c5b193bd6273b0)
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 36704      (0x8F60)
+   app_crc32 = 0xAF2F9D60
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGnssNode.bin          ca100a1772b87a129e8c96b3f935c10fc3e03dc4762d429f9eebdb791a9b327f
+   CanGnssNode.elf          007b387a1d4dd34adfc953954ba5709eee0bc49f7cbe9a89ef2c36e9610b3c55
+
+-------------------------------------------------------------------------------
+ ZAKRES
+-------------------------------------------------------------------------------
+ Etap E2: warstwa aplikacji wedlug MPSWP @ 8a686e9 (ADR 0005), zgodna
+ z CanBusCommon profil 2 rev 2.1. Parametry w NVM (strona 127), odslaniane
+ etapami: 0x01-0x04, 0x07, 0x09, 0x0A, 0x34-0x37. Komendy wspolne: LIST_*,
+ READ_SENSOR, READ/WRITE_PARAM, SAVE_CONFIG, LOAD_DEFAULTS, GET_STATUS_EXT,
+ SELF_TEST, CLEAR_COUNTERS; odbiorca SET_TIME_SYNC; wykrywanie konfliktu
+ adresow; IWDG 4 s; rekord usterek w .noinit; autotest okresowy.
+ CAPABILITIES = 0x000237FF. Poprawki E1: ALTITUDE nad elipsoida WGS84,
+ CLAMPED zamiast RANGE_WARN. Opis: docs/APLIKACJA.md; odbior: tamze, par. 7
+ (canconf full: 0 FAIL).
+
+ Obraz wycofania: releases/app-v0.0-build1
+   (app_len = 30696, app_crc32 = 0xAFCF71F7).
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
