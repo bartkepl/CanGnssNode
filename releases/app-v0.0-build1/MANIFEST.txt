@@ -1,0 +1,38 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.0
+ Build revision  : 1
+ Commit zrodla   : 22dbe14   (common: 6f5bf52, base_hash 46c5b193bd6273b0)
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 30696      (0x77E8)
+   app_crc32 = 0xAFCF71F7
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGnssNode.bin          ed080881fb9ae3f7f28c76c04013f0e1f01a22bac12ab8f5676a38d3a63bcd7d
+   CanGnssNode.elf          fc9b8972e292e310951c6d662e27584991ffb2fe86d2203ebb8484041254016a
+   CanGnssNode.hex          e77f16eb4ecb13b341a010dcaf72bf6d7a4138211bdd75450c629e30497a102a
+
+-------------------------------------------------------------------------------
+ ZAKRES
+-------------------------------------------------------------------------------
+ Pierwszy obraz aplikacji (etap E1, uruchomienie plytki hw-v1.0). Ramki
+ wylacznie wedlug CanBusCommon profil 2: BOOT, HEARTBEAT, TELEMETRY, EVENT
+ (SENSOR_FAULT / SENSOR_BACK) oraz podzbior komend REQUEST/RESPONSE.
+ CAPABILITIES = 0x00020119 (TELEMETRY, RTC, BOOTLOADER, COUNTERS, GNSS).
+ Pomiary: VIN, IIN (INA186), VDDA, MCU_TEMP; GNSS: NMEA przez USART2 DMA,
+ PPS na TIM2 CH2; sonda FXOS8700CQ (WHO_AM_I). Pelna zgodnosc canconf
+ przewidziana w E2. Procedura: docs/E1_URUCHOMIENIE.md.
+
+ Obraz wycofania: brak (pierwszy obraz; bootloader pozostaje w trybie
+ oczekiwania na obraz).
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
