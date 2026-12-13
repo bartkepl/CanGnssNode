@@ -1,0 +1,38 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.1
+ Build revision  : 3
+ Commit zrodla   : 2da42d8   (common: 6f5bf52, base_hash 46c5b193bd6273b0)
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 37912      (0x9418)
+   app_crc32 = 0xAADD20B2
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGnssNode.bin          d2e7eb78414f51220ab0bd8b26165c7126a532feb6dd9a3c4754c4476a14c75c
+   CanGnssNode.elf          76c9d0ba9d6a8a03f73f30445bacca7ff72f709b10ccb82651e0533dead594e7
+
+-------------------------------------------------------------------------------
+ ZAKRES
+-------------------------------------------------------------------------------
+ Etap E2 jak app-v0.1-build2 (baza MPSWP, ADR 0005; CAPABILITIES 0x000237FF),
+ a ponadto kalibracja torow zasilania liczona w wezle (ADR 0006):
+ komenda urzadzenia CAL_POINT 0x85 (srednia i rozrzut okna 16 pomiarow),
+ parametr CAL_DATE 0x38; przeliczenie napiecia i pradu bez obcinania
+ (krok 2,2 mV / 2 uA); wsc_config porownuje zakresy u32 bez znaku.
+ Liczba parametrow 33 -> 34: pierwszy start przywraca wartosci domyslne.
+ Build 2 nie byl wgrywany. Opis: docs/APLIKACJA.md; odbior: par. 7
+ (canconf full: 0 FAIL, kalibracja wg par. 4.7 z protokolem).
+
+ Obraz wycofania: releases/app-v0.0-build1
+   (app_len = 30696, app_crc32 = 0xAFCF71F7).
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
