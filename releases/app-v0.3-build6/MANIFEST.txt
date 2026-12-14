@@ -37,5 +37,24 @@
    (app_len = 30696, app_crc32 = 0xAFCF71F7).
 
 -------------------------------------------------------------------------------
- STATUS WERYFIKACJI:  [ ] niewykonana
+ STATUS WERYFIKACJI:  [x] wgrany 2026-12-14 (CAN, bootloader), odbior E2 w toku
 -------------------------------------------------------------------------------
+ Wersja zgloszona przez wezel: 0.3 build 6, CAPABILITIES 0x004237FF,
+ UID 2D003E000951353336383439, base_hash 3a7233327025a3c7.
+
+ canconf 1.3.0 full, 2026-12-14 23:46-23:49, slcan COM29 500 kbit/s:
+   105 PASS / 1 FAIL / 1 WARN / 11 SKIP / 8 INFO.
+   - FAIL CAL-002: blad testera - sprawdza tylko 8 pierwszych kanalow
+     (0x50-0x57, poprawnie ERR_BAD_PARAM), tory kalibrowane 0x12/0x13 sa
+     na pozycjach 13-14. Zgloszenie CanBusCommon
+     2026-12-14-CanGnssNode-canconf-cal002.md. Wezel: wsc_cal zwraca
+     ERR_READONLY po kontroli wielkosci.
+   - WARN CHN-005: tester porownuje READ_AVG z ostatnia telemetria sesji
+     (zgloszenie 2026-12-15-CanGeigerProbe-canconf-chn005.md). Napiecie,
+     temperatura, VDDA zgodne; prad 21,05 mA (READ_AVG w 0,98 s) wobec
+     13,7-14,9 mA w telemetrii - to samo zrodlo (node_sensors_channel),
+     pomiar z chwili serii odpowiedzi do testera.
+ Raport: releases/raport-app-v0.0-build6/ (nazwa katalogu nadana recznie).
+
+ Do zrobienia: kalibracja egzemplarza #1 (par. 4.7), diagnostyka GNSS
+ (par. 7 krok 6), proba trybu "sam na magistrali" (ADR 0013).
