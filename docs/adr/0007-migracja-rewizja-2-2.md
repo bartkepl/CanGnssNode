@@ -93,8 +93,8 @@ kopie `wsc_*`) nie był jeszcze wgrany ani kalibrowany.
    zakresu `wsc_config_set`. Pierwsza odrzucona wartość przywraca wartości
    domyślne i ustawia `NVM_ERROR` do najbliższego udanego `SAVE_CONFIG`.
    Symulacja na tablicach build 3 i build 4: konfiguracja domyślna build 3
-   zostaje odrzucona (pierwsza na `EN_IMU`). Do CanBusCommon zgłoszono
-   identyfikację układu tablicy w nagłówku strony.
+   zostaje odrzucona (pierwsza na `EN_IMU`). Kontrola jest sprawą węzła,
+   nie standardu: format strony NVM nie jest przesyłany po magistrali.
 8. **Układ bitu CAN aplikacji:** BS1 5 / BS2 2 / SJW 2, Prescaler 1,
    punkt próbkowania 75 %, zmiana w `.ioc` i w `main.c`. Aplikacja może
    pracować na MSI bez korekty, gdy MCP79410 nie daje LSE.
@@ -113,7 +113,16 @@ kopie `wsc_*`) nie był jeszcze wgrany ani kalibrowany.
 - Build 3 nie jest kalibrowany. Pierwszy start build 4 po build 3
   z zapisaną konfiguracją przywraca wartości domyślne (pkt 7).
 - `CAPABILITIES` obrazu: 0x004237FF. Pełny zestaw docelowy: 0x005237FF.
-- Poprawki modułów `wsc_*` wprowadza się w CanBusCommon. Z tego
-  repozytorium zgłasza się je do `../CanBusCommon/.local/zgloszenia/`.
+- Zależność od `common/firmware` jest tymczasowa. Standard CanBusCommon
+  ma obejmować wyłącznie to, co przesyłane jest po magistrali, niezależnie
+  od platformy, więc kod zależny od MCU i płytki zostanie z niego kiedyś
+  wyprowadzony. Dlatego:
+  - węzeł nie zgłasza do CanBusCommon propozycji dotyczących firmware'u
+    (modułów `wsc_*`, formatu NVM, konfiguracji projektu CubeIDE);
+  - zależność jest trzymana w wąskim miejscu: folder połączony
+    `Core/WscSrc`, ścieżka nagłówków i `wsc_port.h`. Przy wyprowadzeniu
+    bazy z CanBusCommon zmieniają się tylko te trzy miejsca;
+  - zmiany zachowania potrzebne węzłowi robi się po stronie węzła (porty,
+    `wsc_app`), jak kontrola konfiguracji z pkt 7.
 - Rekord `.noinit` przesuwa się na 0x20000DC4. Nadal leży powyżej RAM
   bootloadera (0x694).
