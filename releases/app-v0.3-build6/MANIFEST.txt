@@ -54,7 +54,7 @@
      temperatura, VDDA zgodne; prad 21,05 mA (READ_AVG w 0,98 s) wobec
      13,7-14,9 mA w telemetrii - to samo zrodlo (node_sensors_channel),
      pomiar z chwili serii odpowiedzi do testera.
- Raport: releases/raport-app-v0.0-build6/ (nazwa katalogu nadana recznie).
+ Raport: releases/raport-app-v0.0-build6/ (lokalnie, poza git).
 
  Do zrobienia: kalibracja egzemplarza #1 (par. 4.7), diagnostyka GNSS
  (par. 7 krok 6), proba trybu "sam na magistrali" (ADR 0013).
