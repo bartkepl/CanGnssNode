@@ -53,8 +53,8 @@ Wynik `CAL_POINT` B: `CAL_ISENS_C0` = … A, `CAL_ISENS_C1` = …
 |---|---|
 | `CAL_DATE` | … (UNIX) |
 | `CAL_LOCK` = 1, potem `SAVE_CONFIG` | wykonane / niewykonane |
-| Odczyt kontrolny parametrów 0x34–0x38 po restarcie | zgodny / niezgodny |
+| Odczyt kontrolny parametrów 0x34–0x37 i `CAL_DATE` 0x0D po restarcie | zgodny / niezgodny |
 
 Odtworzenie po utracie kalibracji: przy `CAL_LOCK` = 0 wpisać
-`WRITE_PARAM` 0x34–0x38 z wartościami powyżej, potem `CAL_LOCK` = 1
+`WRITE_PARAM` 0x34–0x37 i 0x0D z wartościami powyżej, potem `CAL_LOCK` = 1
 i `SAVE_CONFIG`.

@@ -7,7 +7,7 @@
  * Struktura wzorowana na MPSWP (wsc_app.c @ 8a686e9, ADR 0005): planista
  * zadan, magazyn parametrow z NVM, warstwa niezawodnosci, autotesty, status
  * podsystemow. Zrodla danych wezla: node_sensors (GNSS, zasilanie, MCU),
- * gnss_port (NMEA, PPS), node_timesync (odbior osi czasu).
+ * gnss_port (NMEA, PPS), wsc_timesync (odbior osi czasu, common/firmware).
  */
 #ifndef WSC_APP_H
 #define WSC_APP_H

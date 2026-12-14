@@ -3,7 +3,7 @@
  * @brief   Tory analogowe CanGnssNode — patrz node_adc.h.
  */
 #include "node_adc.h"
-#include "wsc_config.h"
+#include "wsc_cal.h"
 #include "protocol_gen.h"
 #include <string.h>
 
@@ -25,8 +25,9 @@ typedef struct {
 } win_t;
 
 static win_t s_win[2];
-static float s_vin_c0, s_vin_c1 = 1.0f;   /* V,  -  */
-static float s_iin_c0, s_iin_c1 = 1.0f;   /* A,  -  */
+/* Wspolczynniki toru w jednostkach wielkosci (wsc_cal_coeffs): c0 mV / uA. */
+static float s_vin_c0, s_vin_c1 = 1.0f;   /* mV, - */
+static float s_iin_c0, s_iin_c1 = 1.0f;   /* uA, - */
 
 static ADC_HandleTypeDef *s_hadc;
 static volatile bool      s_busy;
@@ -81,19 +82,10 @@ static void win_push(win_t *w, int32_t v, bool clamped)
     if (w->count < NODE_ADC_WIN_LEN) { w->count++; }
 }
 
-static float cal_coef(uint8_t id, float fallback)
-{
-    float v = fallback;
-    (void)wsc_config_get_f32(id, &v);
-    return v;
-}
-
 void node_adc_reload_cal(void)
 {
-    s_vin_c0 = cal_coef(MPC_PARAM_CAL_VIN_C0, 0.0f);
-    s_vin_c1 = cal_coef(MPC_PARAM_CAL_VIN_C1, 1.0f);
-    s_iin_c0 = cal_coef(MPC_PARAM_CAL_ISENS_C0, 0.0f);
-    s_iin_c1 = cal_coef(MPC_PARAM_CAL_ISENS_C1, 1.0f);
+    (void)wsc_cal_coeffs(MPC_QTY_SUPPLY_VOLTAGE, &s_vin_c0, &s_vin_c1);
+    (void)wsc_cal_coeffs(MPC_QTY_SUPPLY_CURRENT, &s_iin_c0, &s_iin_c1);
 }
 
 node_adc_win_t node_adc_window(node_adc_ch_t ch, int32_t *avg, uint32_t *spread)
@@ -162,8 +154,8 @@ bool node_adc_poll(void)
     s_out.vdda_mv       = vdda_mv;
     s_out.vin_nom_mv    = vin_nom_mv;
     s_out.iin_nom_ua    = iin_nom_ua;
-    s_out.vin_mv        = round_i32(s_vin_c1 * (float)vin_nom_mv + s_vin_c0 * 1000.0f);
-    s_out.iin_ua        = round_i32(s_iin_c1 * (float)iin_nom_ua + s_iin_c0 * 1.0e6f);
+    s_out.vin_mv        = round_i32(s_vin_c1 * (float)vin_nom_mv + s_vin_c0);
+    s_out.iin_ua        = round_i32(s_iin_c1 * (float)iin_nom_ua + s_iin_c0);
     s_out.iin_saturated = (r_i >= ADC_SAT14);
     win_push(&s_win[NODE_ADC_CH_VIN], vin_nom_mv, false);
     win_push(&s_win[NODE_ADC_CH_IIN], iin_nom_ua, s_out.iin_saturated);

@@ -1,7 +1,7 @@
 # Plan realizacji oprogramowania
 
-**Stan na: 2026-12-13** · Dotyczy: firmware aplikacji i bootloadera węzła,
-integracja z magistralą CanBusCommon (profil 2, rewizja 2.1).
+**Stan na: 2026-12-14** · Dotyczy: firmware aplikacji i bootloadera węzła,
+integracja z magistralą CanBusCommon (profil 2, rewizja 2.2).
 
 Dokument określa zakres, założenia i kolejność prac nad oprogramowaniem
 węzła. Decyzje projektowe zapisywane są jako ADR w
@@ -22,12 +22,18 @@ wersji:
   (ADR 0006 CanBusCommon);
 - automatyczna retransmisja sprzętowa CAN w aplikacji i w bootloaderze
   (ADR 0008 CanBusCommon);
+- układ bitu CAN z tolerancją zegara ok. 0,98 % (ADR 0009 CanBusCommon):
+  aplikacja od build 4, bootloader przy najbliższej pracy z SWD;
+- kalibracja torów liczona w węźle, `CAL_POINT` 0x23 (rewizja 2.2,
+  ADR 0010 CanBusCommon);
 - **wzorzec czasu magistrali** (`TIME_SOURCE`, ADR 0007 CanBusCommon):
   czas UTC z GNSS zdyscyplinowany impulsem PPS;
 - baza firmware według aplikacji MPSWP ([ADR 0005](adr/0005-baza-aplikacji-mpswp.md)):
-  - moduły `wsc_*` przeniesione bez zmian logiki: planista, NVM we flashu,
-    bezpieczeństwo i autotest, IWDG, status;
-  - CAN, zegar i MCP79410 z MPCC;
+  - moduły `wsc_*` ze wspólnej bazy `common/firmware` (ADR 0011
+    CanBusCommon, [ADR 0007](adr/0007-migracja-rewizja-2-2.md)), bez kopii
+    w repozytorium: planista, NVM we flashu, bezpieczeństwo i autotest,
+    IWDG, status, CAN, zegar, MCP79410, odbiorca osi czasu, silnik
+    kalibracji;
   - opis aplikacji: [APLIKACJA.md](APLIKACJA.md);
 - warstwa specyficzna: odbiornik GNSS, IMU, wykrywanie sytuacji;
 - odbiór warstwy wspólnej testerem zgodności `canconf`.
@@ -193,26 +199,32 @@ Pozostaje:
 - FXOS8700CQ i zasilanie wsteczne IMU, do czasu wlutowania układu;
 - wyjście do bootloadera z aplikacji (krok 4.4).
 
-**E2.** Obraz `app-v0.1-build3`. Bazę określa
-[ADR 0005](adr/0005-baza-aplikacji-mpswp.md), a kalibrację torów zasilania
-[ADR 0006](adr/0006-kalibracja-torow-mcu.md). Opis zawiera
-[APLIKACJA.md](APLIKACJA.md).
+**E2.** Obraz `app-v0.2-build4`. Bazę określa
+[ADR 0005](adr/0005-baza-aplikacji-mpswp.md), kalibrację torów zasilania
+[ADR 0006](adr/0006-kalibracja-torow-mcu.md), a przejście na rewizję 2.2
+i wspólną bazę firmware [ADR 0007](adr/0007-migracja-rewizja-2-2.md). Opis
+zawiera [APLIKACJA.md](APLIKACJA.md).
 
-Kompilacja Release: 0 błędów, 0 ostrzeżeń, 37 844 B kodu. Pliki nowe
+Kompilacja Release: 0 błędów, 0 ostrzeżeń, 38 896 B kodu. Pliki nowe
 i zmienione bez ostrzeżeń także przy `-Wextra -Wconversion -Wshadow`.
-Walidator ekosystemu: 82/82 kontroli.
+Walidator ekosystemu: 91/91 kontroli bez CanSensorHub. Kontrola kopii C#
+zgłasza brak `CalPoint` w CanSensorHub, więc **wydanie build 4 czeka na
+Hub** (zgłoszenie `2026-12-13-CanGnssNode-kalibracja-torow.md`).
 
 W obrazie poprawiono dwa błędy E1:
 
 - wysokość nad elipsoidą zamiast nad geoidą;
 - `CLAMPED` zamiast `RANGE_WARN` przy nasyceniu INA186.
 
-Build 3 dokłada:
+Build 3 (`app-v0.1-build3`) dołożył kalibrację torów zasilania (`CAL_POINT`
+0x85, `CAL_DATE` 0x38), przeliczenie bez obcinania i porównanie zakresów
+u32 bez znaku. Nie był wgrywany ani kalibrowany. Build 4:
 
-- `CAL_POINT` i `CAL_DATE`;
-- przeliczenie napięcia i prądu bez obcinania (krok 2,2 mV / 2 µA
-  zamiast 11 mV / 10 µA);
-- porównanie zakresów u32 bez znaku w `wsc_config`.
+- rewizja 2.2: `CAL_POINT` 0x23, `CAL_DATE` 0x0D, zdolność `CAL_POINT`,
+  silnik `wsc_cal`;
+- moduły `wsc_*` z `common/firmware`, filtry CAN po adresie;
+- układ bitu CAN BS1 5 / BS2 2 / SJW 2;
+- kontrola zakresów konfiguracji z NVM.
 
 Build 2 (`app-v0.1-build2`) nie był wgrywany.
 
@@ -231,7 +243,7 @@ Odbiór według [APLIKACJA.md](APLIKACJA.md) §7:
 | Blok | Ustawienie |
 |---|---|
 | RCC | MSI 4 MHz (Range 6), AHB/APB /1; Voltage Scale 2; LSE, HSI, PLL wyłączone (LSE bypass i tryb PLL MSI włącza kod) |
-| CAN1 | Prescaler 1, BS1 6 TQ, BS2 1 TQ, SJW 1 → 500 kbit/s, 87,5 %; Transmit FIFO Priority, Time Triggered Mode, Automatic Retransmission: ENABLE (wymaganie ADR 0008); Automatic Bus-Off: DISABLE |
+| CAN1 | Prescaler 1, BS1 5 TQ, BS2 2 TQ, SJW 2 → 500 kbit/s, 75 % (ADR 0009 CanBusCommon, od build 4); Transmit FIFO Priority, Time Triggered Mode, Automatic Retransmission: ENABLE (wymaganie ADR 0008); Automatic Bus-Off: DISABLE |
 | TIM2 | wewnętrzny, prescaler 0, okres 0xFFFFFFFF; CH2 input capture, zbocze narastające, filtr 4 |
 | USART2 | 9600 8N1, overrun wyłączony; RX DMA1 Ch6 circular, TX DMA1 Ch7 normal |
 | I2C1 | 100 kHz (Timing 0x00100D14); RX DMA2 Ch6, TX DMA2 Ch7 |
@@ -247,7 +259,7 @@ Poza CubeMX: linker `FLASH ORIGIN 0x08004000, LENGTH 0x3B800`, sekcja
 | Blok | Ustawienie |
 |---|---|
 | RCC | MSI 4 MHz |
-| CAN1 | jak w aplikacji, Time Triggered Mode: DISABLE; bez NVIC (odpytywanie FIFO). Retransmisję wymusza też `bl_can_setup()` wspólnych źródeł, niezależnie od `.ioc` |
+| CAN1 | Prescaler 1, BS1 6 TQ, BS2 1 TQ, SJW 1 (87,5 %), Time Triggered Mode: DISABLE; bez NVIC (odpytywanie FIFO). Retransmisję wymusza też `bl_can_setup()` wspólnych źródeł, niezależnie od `.ioc`. Od podmodułu `5bae98f` `bl_can_setup()` wymusza też BS1 5 / BS2 2 / SJW 2 (ADR 0009 CanBusCommon); wgrany obraz bootloadera pochodzi z `6f5bf52` i ma jeszcze układ 87,5 %, przebudowa przy najbliższej pracy z SWD ([ADR 0007](adr/0007-migracja-rewizja-2-2.md) pkt 9) |
 | GPIO | PA9 `CAN_S`, PA10 `CAN_R_CTRL` — wyjścia Low bez podciągnięć |
 | Pozostałe | bez USART, ADC, TIM; PA5 i PB4 w stanie po resecie |
 

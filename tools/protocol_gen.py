@@ -6,8 +6,8 @@ Regeneracja: python common/protocol/generate.py protocol/device.yaml
 
 Urzadzenie      : CanGnssNode (DEVICE_TYPE 0x0003)
 Profil wspolny  : 2
-Rewizja         : 2.1
-Skrot bazy      : 46c5b193bd6273b0"""
+Rewizja         : 2.2
+Skrot bazy      : 3a7233327025a3c7"""
 from __future__ import annotations
 import enum
 import struct
@@ -15,16 +15,16 @@ from dataclasses import dataclass
 
 PROFILE_VERSION = 2
 PROTO_VERSION = 1
-STANDARD_REVISION = "2.1"
-COMMON_BASE_HASH = "46c5b193bd6273b0"
+STANDARD_REVISION = "2.2"
+COMMON_BASE_HASH = "3a7233327025a3c7"
 DEVICE_TYPE = 0x0003
 DEVICE_NAME = "CanGnssNode"
 FW_VERSION_MAJOR = 0
-FW_VERSION_MINOR = 1
+FW_VERSION_MINOR = 2
 HW_VERSION_MAJOR = 1
 HW_VERSION_MINOR = 0
-BUILD_REVISION = 3
-CAPABILITIES = 0x001237FF
+BUILD_REVISION = 4
+CAPABILITIES = 0x005237FF
 CAN_BITRATE = 500000
 CAN_ID_BITS = 29
 CAN_MAX_DLC = 8
@@ -134,12 +134,12 @@ class ReqOp(enum.IntEnum):
     GET_STATUS_EXT = 0x20
     SELF_TEST = 0x21
     CLEAR_COUNTERS = 0x22
+    CAL_POINT = 0x23
     READ_FIX = 0x80
     GET_GNSS_TIME = 0x81
     GET_SKY = 0x82
     GNSS_RESTART = 0x83
     MAG_CAL = 0x84
-    CAL_POINT = 0x85
 
 class Status(enum.IntEnum):
     OK = 0x00
@@ -215,6 +215,7 @@ class Capability(enum.IntEnum):
     LIGHTNING = 0x80000
     TIME_SOURCE = 0x100000
     TIME_SYNC_PRECISE = 0x200000
+    CAL_POINT = 0x400000
 
 # ---- Bajty zabezpieczajace komend destrukcyjnych ----
 GUARD = {
@@ -356,6 +357,15 @@ TIME_SYNC_OFF_UNIX = 0
 TIME_SYNC_OFF_MS = 4
 TIME_SYNC_OFF_QUALITY = 6
 
+CAL_POINT_REQ_LEN = 5
+CAL_POINT_REQ_OFF_POINT = 0
+CAL_POINT_REQ_OFF_REF = 1
+
+CAL_POINT_RESP_LEN = 6
+CAL_POINT_RESP_LEN_MIN = 4
+CAL_POINT_RESP_OFF_X = 0
+CAL_POINT_RESP_OFF_SPREAD = 4
+
 TIME_SYNC_QUALITY_FIX = 1 << 0
 TIME_SYNC_QUALITY_PPS = 1 << 1
 TIME_SYNC_QUALITY_HOLDOVER = 1 << 2
@@ -366,6 +376,12 @@ TIME_SYNC_LEGACY_MIN_LEN = 4
 TIME_SYNC_SILENCE_PERIODS = 2
 TIME_SYNC_VALID_S = 3600
 TIME_SYNC_FOLLOW_UP_WINDOW_MS = 100
+
+# Tory kalibrowane przez CAL_POINT (rewizja 2.2): id wielkosci -> (C0, C1).
+CAL_CHANNELS = {
+    0x12: ('CAL_VIN_C0', 'CAL_VIN_C1'),   # SUPPLY_VOLTAGE
+    0x13: ('CAL_ISENS_C0', 'CAL_ISENS_C1'),   # SUPPLY_CURRENT
+}
 
 # Status kazdego numeru zakresu bootloadera (ADR 0006).
 BOOTLOADER_OPCODES = {
@@ -564,6 +580,7 @@ PARAMS: list[ParamDesc] = [
     ParamDesc(0x0A, 'HEARTBEAT_PERIOD', 'u16', 'rw', 'nv', 1000, 60000, 10000, 'ms', False, 'Okres zdarzenia HEARTBEAT. Host uznaje wezel za utracony po braku HEARTBEAT przez 3 okresy.'),
     ParamDesc(0x0B, 'TIME_SYNC_PERIOD', 'u16', 'rw', 'nv', 0, 3600, 10, 's', False, 'Okres nadawania SET_TIME_SYNC przez wzorzec czasu. 0 = wezel nie nadaje czasu (wzorzec wylaczony).'),
     ParamDesc(0x0C, 'TIME_HOLDOVER', 'u16', 'rw', 'nv', 0, 65535, 600, 's', False, 'Jak dlugo po utracie wzorca (fix, PPS) zrodlo nadaje dalej z flaga HOLDOVER. Po tym czasie milknie. 0 = milknie od razu.'),
+    ParamDesc(0x0D, 'CAL_DATE', 'u32', 'rw', 'nv', 0, 4294967295, 0, 's', True, 'Czas UNIX ostatniej kalibracji torow. Wpisywany przez wezel przy CAL_POINT B z RTC; 0, gdy zegar nie byl ustawiany od startu (SET_TIME ani przyjete SET_TIME_SYNC). Recznie przy CAL_LOCK = 0.'),
     ParamDesc(0x10, 'EN_GNSS', 'u8', 'rw', 'nv', 0, 1, 1, '-', False, 'Aktywacja odbiornika GNSS. 0 = modul w trybie Standby (PMTK161).'),
     ParamDesc(0x11, 'EN_IMU', 'u8', 'rw', 'nv', 0, 1, 1, '-', False, 'Aktywacja czujnika FXOS8700CQ i wielkosci orientacji.'),
     ParamDesc(0x12, 'GNSS_CONSTELLATIONS', 'u8', 'rw', 'nv', 1, 15, 7, 'mask', False, 'Konstelacje (PMTK353): bit0 GPS, bit1 GLONASS, bit2 Galileo, bit3 QZSS.'),
@@ -588,7 +605,6 @@ PARAMS: list[ParamDesc] = [
     ParamDesc(0x35, 'CAL_VIN_C1', 'f32', 'rw', 'nv', 0.5, 1.5, 1.0, '-', True, 'Napiecie zasilania: wzmocnienie c1 wzgledem nominalnego dzielnika 1M/100k.'),
     ParamDesc(0x36, 'CAL_ISENS_C0', 'f32', 'rw', 'nv', -0.001, 0.001, 0.0, 'A', True, 'Prad zasilania: offset c0 (I = c1 * I_nom + c0).'),
     ParamDesc(0x37, 'CAL_ISENS_C1', 'f32', 'rw', 'nv', 0.5, 1.5, 1.0, '-', True, 'Prad zasilania: wzmocnienie c1 wzgledem nominalnego INA186A4 (G = 200, shunt 0.5 Ohm).'),
-    ParamDesc(0x38, 'CAL_DATE', 'u32', 'rw', 'nv', 0, 4294967295, 0, 's', True, 'Czas UNIX ostatniej kalibracji torow MCU. Wpisywany przez wezel przy CAL_POINT B z RTC (0, gdy zegar nie byl ustawiany od startu); recznie przy CAL_LOCK = 0.'),
 ]
 PARAM_BY_ID = {p.id: p for p in PARAMS}
 PARAM_BY_NAME = {p.name: p for p in PARAMS}

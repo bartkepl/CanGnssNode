@@ -29,6 +29,8 @@ device:
   #  TIME_SOURCE: wzorzec czasu magistrali (ADR 0007 CanBusCommon).
   #  TIME_SYNC:   bez wlasnego wzorca wezel przyjmuje czas od innego zrodla.
   #  TIME_SYNC_PRECISE nie jest deklarowane: dotyczy odbiorcy poziomu 2.
+  #  CAL_POINT:   kalibracja torow MCU liczona w wezle (rewizja 2.2, ADR 0010
+  #               CanBusCommon; metrologia ADR 0006, migracja ADR 0007).
   capabilities:
     - TELEMETRY
     - SENSORS
@@ -45,6 +47,7 @@ device:
     - STATUS_EXT
     - GNSS
     - TIME_SOURCE
+    - CAL_POINT
 
   # Parametry warstwy uniwersalnej dotyczace tego wezla. NODE_ID
   # i TELEMETRY_PERIOD sa obowiazkowe i dokladane automatycznie.
@@ -57,6 +60,7 @@ device:
     - HEARTBEAT_PERIOD
     - TIME_SYNC_PERIOD
     - TIME_HOLDOVER
+    - CAL_DATE
 
 # Zawezenia parametrow uniwersalnych — wylacznie zawezenie, nigdy poszerzenie.
 universal_param_overrides:
@@ -78,10 +82,10 @@ outputs:
 #   hw_version_*            TYLKO recznie, przy fizycznej zmianie plytki
 info:
   fw_version_major: 0
-  fw_version_minor: 1
+  fw_version_minor: 2
   hw_version_major: 1
   hw_version_minor: 0
-  build_revision: 3
+  build_revision: 4
 
 # -----------------------------------------------------------------------------
 # Czujniki — nazwy z registry/sensor_types.yaml.
@@ -161,23 +165,6 @@ device_opcodes:
              CAL_MAG_OFF_X/Y/Z wylacznie przy CAL_LOCK = 0 (inaczej
              ERR_READONLY); zapis trwaly przez SAVE_CONFIG. RESPONSE po
              zakonczeniu: offsety X, Y, Z jako i16 0.01 uT (6 B)." }
-  - { name: CAL_POINT,     value: 0x85, arg: quantity, response: RESPONSE,
-      desc: "Punkt kalibracji toru MCU (ADR 0006, wg CanGeigerProbe ADR 0004).
-             ARG = wielkosc: SUPPLY_VOLTAGE albo SUPPLY_CURRENT. Dane 5 B LE:
-             [0] POINT u8 (0 = A, 1 = B); [1] REF i32 — wskazanie przyrzadu
-             wzorcowego w jednostkach wielkosci (mV, uA). Wezel zapamietuje
-             pare (REF, wlasna srednia nominalna bez korekcji z okna 16
-             ostatnich pomiarow). Po punkcie B liczy C1 = (REF_B - REF_A) /
-             (X_B - X_A), C0 = REF_A - C1 * X_A, wpisuje CAL_*_C0/C1
-             i CAL_DATE, nadaje CONFIG_CHANGED; trwale po SAVE_CONFIG.
-             Wymaga CAL_LOCK = 0 (inaczej ERR_READONLY). RESPONSE 6 B:
-             [0] X i32 — srednia nominalna wezla; [4] SPREAD u16 — rozrzut
-             max - min w oknie (nasycany 65535), oba w jednostkach wielkosci.
-             ERR_NOT_READY: niepelne okno, pomiar nasycony (CLAMPED) albo
-             punkt B bez A (para A/B wygasa po 10 min i przy restarcie);
-             ERR_OUT_OF_RANGE: punkty zbyt bliskie albo wspolczynniki poza
-             zakresem parametrow (nic nie zapisano). Numer tymczasowy do
-             decyzji CanBusCommon o komendzie wspolnej." }
 
 # -----------------------------------------------------------------------------
 # Zdarzenia DEVICE SPECIFIC (zakres 0x80..0xFF)
@@ -319,7 +306,11 @@ device_params:
       desc: "Prad zasilania: offset c0 (I = c1 * I_nom + c0)." }
   - { id: 0x37, name: CAL_ISENS_C1, type: f32, access: rw, storage: nv, min: 0.5, max: 1.5, default: 1.0, unit: "-", calibration: true,
       desc: "Prad zasilania: wzmocnienie c1 wzgledem nominalnego INA186A4 (G = 200, shunt 0.5 Ohm)." }
-  - { id: 0x38, name: CAL_DATE, type: u32, access: rw, storage: nv, min: 0, max: 4294967295, default: 0, unit: "s", calibration: true,
-      desc: "Czas UNIX ostatniej kalibracji torow MCU. Wpisywany przez wezel
-             przy CAL_POINT B z RTC (0, gdy zegar nie byl ustawiany od startu);
-             recznie przy CAL_LOCK = 0." }
+
+# -----------------------------------------------------------------------------
+# Tory kalibrowane komenda CAL_POINT 0x23 (rewizja 2.2, ADR 0010 CanBusCommon;
+# metrologia: ADR 0006 wezla). y = C1 * y_nom + C0, C0 w jednostce SI.
+# -----------------------------------------------------------------------------
+calibration_channels:
+  - { quantity: SUPPLY_VOLTAGE, c0: CAL_VIN_C0,   c1: CAL_VIN_C1 }
+  - { quantity: SUPPLY_CURRENT, c0: CAL_ISENS_C0, c1: CAL_ISENS_C1 }

@@ -13,9 +13,13 @@ warianty, Decyzja, Konsekwencje.
 | [0003](0003-sytuacje-i-tryby-gnss.md) | Wykrywanie sytuacji i tryby pracy odbiornika | przyjęta, progi do strojenia |
 | [0004](0004-imu-przerwania-i-zasilanie.md) | IMU: przerwania, zasilanie, orientacja montażu | przyjęta, rola klucza do potwierdzenia pomiarem |
 | [0005](0005-baza-aplikacji-mpswp.md) | Baza aplikacji według MPSWP | przyjęta |
-| [0006](0006-kalibracja-torow-mcu.md) | Kalibracja torów pomiarowych MCU | przyjęta |
+| [0006](0006-kalibracja-torow-mcu.md) | Kalibracja torów pomiarowych MCU | przyjęta; numery komendy i parametru zmienione przez 0007 |
+| [0007](0007-migracja-rewizja-2-2.md) | Przejście na rewizję 2.2 i wspólną bazę firmware | przyjęta |
 
 Decyzje warstwy wspólnej, z których węzeł korzysta wprost:
-ADR 0006 CanBusCommon (bootloader wyłącznie CAN), ADR 0007 CanBusCommon
-(wspólna oś czasu i węzeł wzorcowy czasu) i ADR 0008 CanBusCommon
-(automatyczna retransmisja CAN obowiązkowa).
+- ADR 0006 CanBusCommon — bootloader wyłącznie CAN;
+- ADR 0007 CanBusCommon — wspólna oś czasu i węzeł wzorcowy czasu;
+- ADR 0008 CanBusCommon — automatyczna retransmisja CAN obowiązkowa;
+- ADR 0009 CanBusCommon — taktowanie bitu CAN z marginesem na zegar RC;
+- ADR 0010 CanBusCommon — kalibracja liczona w węźle (`CAL_POINT` 0x23);
+- ADR 0011 CanBusCommon — wspólna baza firmware (`common/firmware`).

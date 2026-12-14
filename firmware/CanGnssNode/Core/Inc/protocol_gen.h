@@ -6,8 +6,8 @@
  * 
  * Urzadzenie      : CanGnssNode (DEVICE_TYPE 0x0003)
  * Profil wspolny  : 2
- * Rewizja         : 2.1
- * Skrot bazy      : 46c5b193bd6273b0
+ * Rewizja         : 2.2
+ * Skrot bazy      : 3a7233327025a3c7
  */
 #ifndef PROTOCOL_GEN_H
 #define PROTOCOL_GEN_H
@@ -20,16 +20,16 @@ extern "C" {
 
 #define MPC_PROFILE_VERSION   2u
 #define MPC_PROTO_VERSION     1u
-#define MPC_STANDARD_REVISION "2.1"
-#define MPC_COMMON_BASE_HASH  "46c5b193bd6273b0"
+#define MPC_STANDARD_REVISION "2.2"
+#define MPC_COMMON_BASE_HASH  "3a7233327025a3c7"
 #define MPC_DEVICE_TYPE       0x0003u
 #define MPC_DEVICE_NAME       "CanGnssNode"
 #define MPC_FW_VERSION_MAJOR  0u
-#define MPC_FW_VERSION_MINOR  1u
+#define MPC_FW_VERSION_MINOR  2u
 #define MPC_HW_VERSION_MAJOR  1u
 #define MPC_HW_VERSION_MINOR  0u
-#define MPC_BUILD_REVISION    3u
-#define MPC_CAPABILITIES      0x001237FFu
+#define MPC_BUILD_REVISION    4u
+#define MPC_CAPABILITIES      0x005237FFu
 
 #define MPC_CAN_BITRATE       500000u
 #define MPC_CAN_ID_BITS       29u
@@ -150,12 +150,12 @@ typedef enum {
   MPC_REQ_GET_STATUS_EXT = 0x20,
   MPC_REQ_SELF_TEST = 0x21,
   MPC_REQ_CLEAR_COUNTERS = 0x22,
+  MPC_REQ_CAL_POINT = 0x23,
   MPC_REQ_READ_FIX = 0x80,
   MPC_REQ_GET_GNSS_TIME = 0x81,
   MPC_REQ_GET_SKY = 0x82,
   MPC_REQ_GNSS_RESTART = 0x83,
   MPC_REQ_MAG_CAL = 0x84,
-  MPC_REQ_CAL_POINT = 0x85,
 } mpc_reqop_t;
 
 /* Kody statusu (byte0 ramki RESPONSE) */
@@ -453,6 +453,20 @@ typedef enum {
 #define MPC_TIME_SYNC_VALID_S 3600u
 #define MPC_TIME_SYNC_FOLLOW_UP_WINDOW_MS 100u
 
+/* ---- CAL_POINT: kalibracja torow liczona w wezle (rewizja 2.2) ---- */
+#define MPC_CAL_POINT_REQ_LEN 5u
+#define MPC_CAL_POINT_REQ_OFF_POINT 0u
+#define MPC_CAL_POINT_REQ_OFF_REF 1u
+
+#define MPC_CAL_POINT_REQ_POINT_A 0u
+#define MPC_CAL_POINT_REQ_POINT_B 1u
+#define MPC_CAL_POINT_RESP_LEN 6u
+#define MPC_CAL_POINT_RESP_LEN_MIN 4u  /* bez pol opcjonalnych */
+#define MPC_CAL_POINT_RESP_OFF_X 0u
+#define MPC_CAL_POINT_RESP_OFF_SPREAD 4u
+
+#define MPC_CAL_PAIR_EXPIRY_S 600u
+
 /* ---- Rekordy transferow segmentowanych ---- */
 #define MPC_STREAM_MAX_PAYLOAD 7u
 #define MPC_REC_SENSOR_ENTRY_LEN 2u
@@ -515,6 +529,7 @@ typedef enum {
 #define MPC_CAP_LIGHTNING (1u << 19u)
 #define MPC_CAP_TIME_SOURCE (1u << 20u)  /* Wzorzec czasu: nadaje SET_TIME_SYNC (ARG = wlasny adres), parametry TIME_SYNC_PERIOD i TIME_HOLDOVER */
 #define MPC_CAP_TIME_SYNC_PRECISE (1u << 21u)  /* Przyjmuje synchronizacje precyzyjna TIME_SYNC / TIME_FOLLOW_UP */
+#define MPC_CAP_CAL_POINT (1u << 22u)  /* Kalibracja torow liczona w wezle: CAL_POINT, parametr CAL_DATE, calibration_channels w device.yaml */
 
 /* ---- Skale (wartosc_fizyczna = raw * skala) ---- */
 #define MPC_SCALE_MCU_TEMP 0.01f
@@ -552,6 +567,7 @@ typedef enum {
   MPC_PARAM_HEARTBEAT_PERIOD = 0x0A,
   MPC_PARAM_TIME_SYNC_PERIOD = 0x0B,
   MPC_PARAM_TIME_HOLDOVER = 0x0C,
+  MPC_PARAM_CAL_DATE = 0x0D,
   MPC_PARAM_EN_GNSS = 0x10,
   MPC_PARAM_EN_IMU = 0x11,
   MPC_PARAM_GNSS_CONSTELLATIONS = 0x12,
@@ -576,7 +592,6 @@ typedef enum {
   MPC_PARAM_CAL_VIN_C1 = 0x35,
   MPC_PARAM_CAL_ISENS_C0 = 0x36,
   MPC_PARAM_CAL_ISENS_C1 = 0x37,
-  MPC_PARAM_CAL_DATE = 0x38,
 } mpc_param_id_t;
 
 typedef enum {
@@ -601,7 +616,12 @@ typedef struct {
   uint8_t access;   /* mpc_access_t  */
   uint8_t storage;  /* mpc_storage_t */
   uint8_t flags;    /* MPC_PFLAG_*   */
-  int32_t min;      /* f32: wzorzec bitowy */
+  /* Granice i wartosc domyslna w polu int32_t. Interpretacja wg typu:
+   *   u8/u16/u32 - porownywac jako uint32_t (u32 > INT32_MAX ma tu
+   *                wzorzec (int32_t)0x...u, czyli wartosc ujemna),
+   *   i16/i32    - ze znakiem,
+   *   f32        - wzorzec bitowy float (memcpy). */
+  int32_t min;
   int32_t max;
   int32_t def;
 } mpc_param_desc_t;
@@ -614,6 +634,16 @@ extern const uint8_t mpc_sensor_ids[MPC_SENSOR_COUNT];
 
 #define MPC_CHANNEL_COUNT 16u
 extern const uint8_t mpc_channel_ids[MPC_CHANNEL_COUNT];
+
+/* Tory kalibrowane przez CAL_POINT: y = C1 * y_nom + C0 (ADR 0010). */
+typedef struct {
+  uint8_t qty;      /* id wielkosci = ARG komendy CAL_POINT */
+  uint8_t c0_id;    /* parametr C0, f32, jednostka SI wielkosci */
+  uint8_t c1_id;    /* parametr C1, f32, bez wymiaru */
+  float   scale;    /* jednostka SI na jednostke wielkosci (rejestr) */
+} mpc_cal_channel_t;
+#define MPC_CAL_CHANNEL_COUNT 2u
+extern const mpc_cal_channel_t mpc_cal_channels[MPC_CAL_CHANNEL_COUNT];
 
 #ifdef __cplusplus
 }

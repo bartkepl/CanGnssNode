@@ -52,7 +52,8 @@ bool node_adc_poll(void);
 /** Ostatnie wyniki. */
 const node_adc_t *node_adc_get(void);
 
-/** Wczytuje wspolczynniki CAL_VIN_* i CAL_ISENS_* (start, zmiana parametru). */
+/** Wczytuje wspolczynniki CAL_VIN_* i CAL_ISENS_* przez wsc_cal_coeffs
+ *  (start, WRITE_PARAM, LOAD_DEFAULTS, punkt B CAL_POINT). */
 void node_adc_reload_cal(void);
 
 /** Tory z oknem kalibracyjnym. */

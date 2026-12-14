@@ -119,7 +119,7 @@ Pełna lista: [prod/bom/](prod/bom/) (generowana z KiCad, nietrackowana w git) l
 
 ## Protokół CAN
 
-Węzeł jest zgodny z profilem 2 standardu [CanBusCommon](https://github.com/bartkepl/CanBusCommon) (rewizja 2.1), wpiętego jako podmoduł `common/`. Warstwę specyficzną opisuje [protocol/device.yaml](protocol/device.yaml) — jedyne źródło prawdy, z którego generowany jest kod protokołu:
+Węzeł jest zgodny z profilem 2 standardu [CanBusCommon](https://github.com/bartkepl/CanBusCommon) (rewizja 2.2), wpiętego jako podmoduł `common/`. Warstwę specyficzną opisuje [protocol/device.yaml](protocol/device.yaml) — jedyne źródło prawdy, z którego generowany jest kod protokołu:
 
 | Element | Wartość |
 |---|---|

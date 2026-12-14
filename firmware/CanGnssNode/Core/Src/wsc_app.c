@@ -10,11 +10,15 @@
  *     LIST_PARAMS ich nie wymienia, READ/WRITE_PARAM zwraca ERR_BAD_PARAM,
  *   - LOAD_DEFAULTS stosuje od razu wszystkie parametry dzialajace w biegu
  *     (MPSWP zostawial do restartu m.in. adres i terminacje),
- *   - SET_TIME_SYNC wg reguly odbiorcy rewizji 2.1 (node_timesync),
+ *   - SET_TIME_SYNC wg reguly odbiorcy rewizji 2.1 (wsc_timesync),
  *   - SET_TIME sprawdza zakres pol,
  *   - odpowiedzi STREAM powtarzaja ARG zadania,
- *   - komenda urzadzenia CAL_POINT: kalibracja torow MCU liczona w wezle
- *     (ADR 0006, wg CanGeigerProbe ADR 0004).
+ *   - CAL_POINT 0x23: kalibracja torow MCU liczona w wezle (rewizja 2.2,
+ *     silnik wsc_cal, porty w node_cal; metrologia ADR 0006, migracja ADR 0007),
+ *   - konfiguracja z NVM sprawdzana zakresami po odczycie (ADR 0007).
+ *
+ * Moduly wsc_* pochodza z common/firmware (ADR 0011 CanBusCommon), konfiguracja
+ * plytki w wsc_port.h.
  */
 #include "wsc_app.h"
 #include "protocol_gen.h"
@@ -29,7 +33,9 @@
 #include "wsc_selftest.h"
 #include "node_adc.h"
 #include "node_sensors.h"
-#include "node_timesync.h"
+#include "node_cal.h"
+#include "wsc_cal.h"
+#include "wsc_timesync.h"
 #include "gnss_port.h"
 #include <string.h>
 
@@ -46,7 +52,7 @@ extern TIM_HandleTypeDef  htim2;
                           MPC_CAP_LIST_PARAMS | MPC_CAP_LIST_CHANNELS |                \
                           MPC_CAP_COUNTERS | MPC_CAP_SELF_TEST | MPC_CAP_CAL_LOCK |     \
                           MPC_CAP_ADDR_CONFLICT_DETECT | MPC_CAP_STATUS_EXT |          \
-                          MPC_CAP_GNSS)
+                          MPC_CAP_GNSS | MPC_CAP_CAL_POINT)
 
 #define STREAM_TX_TIMEOUT_MS 50u
 #define RESET_DELAY_MS       60u
@@ -56,6 +62,7 @@ extern TIM_HandleTypeDef  htim2;
 #define WATCHDOG_MS          4000u
 #define ADDR_PROBE_MS        250u
 #define READINGS_MAX         8
+#define STATUS_GRACE_MIN_MS  5000u   /* okno inicjalizacji statusu, min. */
 
 #define BL_BOOT_REQ_ADDR     0x10000000u
 #define BL_BOOT_REQ_MAGIC    0xB00710ADu
@@ -77,7 +84,7 @@ static uint32_t s_status_last;
 static uint32_t s_i2c_err;
 static bool     s_addr_conflict;
 static bool     s_addr_probe_done;
-static bool     s_rtc_set;          /* zegar ustawiony od startu (SET_TIME)  */
+static bool     s_cfg_reset;        /* NVM odrzucona po kontroli zakresow    */
 
 /* ============================================================================
  *  Parametry widoczne w obrazie E2
@@ -196,9 +203,14 @@ static void apply_can_io(void)
 static void apply_param(uint8_t id)
 {
     switch (id) {
-        case MPC_PARAM_NODE_ID:
-            s_node = (uint8_t)param_i32(MPC_PARAM_NODE_ID, MPC_NODE_DEFAULT);
+        case MPC_PARAM_NODE_ID: {
+            const uint8_t node = (uint8_t)param_i32(MPC_PARAM_NODE_ID, MPC_NODE_DEFAULT);
+            if (node != s_node) {
+                s_node = node;
+                wsc_can_set_node(node);      /* filtry sprzetowe NODE / 0xFF */
+            }
             break;
+        }
         case MPC_PARAM_TELEMETRY_PERIOD:
             wsc_sched_set_period(s_tlm_task, (uint32_t)param_i32(id, 2000));
             break;
@@ -227,6 +239,41 @@ static void apply_all_params(void)
     for (uint32_t i = 0; i < MPC_PARAM_COUNT; ++i) {
         apply_param(mpc_param_table[i].id);
     }
+}
+
+/* Kontrola konfiguracji wczytanej z NVM (ADR 0007). Naglowek strony WSC1
+ * sprawdza tylko liczbe parametrow; obraz o tej samej liczbie, ale innym
+ * ukladzie (build 3 -> 4: CAL_DATE 0x38 -> 0x0D) przesunalby wartosci.
+ * Kazda wartosc parametru RW musi przejsc kontrole zakresu wsc_config_set;
+ * pierwsza odrzucona przywraca wartosci domyslne. */
+static bool config_in_range(void)
+{
+    for (uint32_t i = 0; i < MPC_PARAM_COUNT; ++i) {
+        const mpc_param_desc_t *pd = &mpc_param_table[i];
+        if (pd->access != MPC_ACC_RW) { continue; }
+        int32_t v = pd->def;
+        (void)wsc_config_get(pd->id, &v);
+        if (wsc_config_set(pd->id, v) != MPC_OK) { return false; }
+    }
+    return true;
+}
+
+/* Obraz statusu: stan czujnikow i ADC podaje wezel (wsc_status, ADR 0011). */
+static void status_update(void)
+{
+    uint16_t present = 0u;
+    uint16_t fault   = 0u;
+    for (uint8_t i = 0; i < MPC_SENSOR_COUNT && i < 16u; ++i) {
+        const node_sensor_state_t st = node_sensors_state(i);
+        if (st == NS_PRESENT) { present |= (uint16_t)(1u << i); }
+        if (st == NS_FAULT)   { fault   |= (uint16_t)(1u << i); }
+    }
+    /* SENSORS_OK i NO_SENSORS z liczby czujnikow dostarczajacych dane
+     * (NHEALTHY) — tak, jak sprawdza je CMD-006. */
+    const uint8_t nhealthy = node_sensors_delivering();
+    wsc_status_set_sensors(present, fault, nhealthy, nhealthy > 0u);
+    wsc_status_set_adc_ok(node_adc_get()->valid);
+    wsc_status_refresh();
 }
 
 /* ============================================================================
@@ -417,144 +464,22 @@ static bool time_fields_ok(const uint8_t *t)
            t[MPC_TIME_OFF_WDAY] >= 1u && t[MPC_TIME_OFF_WDAY] <= 7u;
 }
 
-/* ============================================================================
- *  CAL_POINT — kalibracja torow MCU liczona w wezle (ADR 0006, wg CanGeigerProbe
- *  ADR 0004). Operator podaje wskazanie miernika; wezel paruje je ze srednia
- *  nominalna z okna 16 pomiarow i po punkcie B wpisuje c0, c1 i CAL_DATE.
- * ========================================================================== */
-#define CAL_PAIR_TTL_MS   600000u      /* para A/B wygasa po 10 min            */
-#define CAL_MIN_DX_MV     1000         /* minimalny odstep punktow: 1 V        */
-#define CAL_MIN_DX_UA     2000         /* minimalny odstep punktow: 2 mA       */
-
-typedef struct {
-    bool     a_valid;
-    int32_t  ref_a;
-    int32_t  x_a;
-    uint32_t t_a;
-} cal_pair_t;
-
-static cal_pair_t s_cal[2];
-
-/* Dni od 1970-01-01 dla daty gregorianskiej (H. Hinnant, days_from_civil). */
-static int32_t days_from_civil(int32_t y, uint32_t m, uint32_t d)
-{
-    y -= (m <= 2u) ? 1 : 0;
-    const int32_t  era = (y >= 0 ? y : y - 399) / 400;
-    const uint32_t yoe = (uint32_t)(y - era * 400);
-    const uint32_t mp  = (m > 2u) ? (m - 3u) : (m + 9u);
-    const uint32_t doy = (153u * mp + 2u) / 5u + d - 1u;
-    const uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
-    return era * 146097 + (int32_t)doe - 719468;
-}
-
-/* Czas UNIX z MCP79410; 0, gdy zegar nie byl ustawiany od startu albo
- * nie odpowiada. */
-static uint32_t rtc_unix_now(void)
-{
-    if (!s_rtc_set && node_timesync_source() == MPC_TIME_SOURCE_NONE) {
-        return 0u;
-    }
-    uint8_t t[MPC_TIME_LEN];
-    if (!wsc_mcp79410_read_time(t) || !time_fields_ok(t)) {
-        return 0u;
-    }
-    const int32_t days = days_from_civil(2000 + (int32_t)t[MPC_TIME_OFF_YEAR],
-                                         t[MPC_TIME_OFF_MONTH], t[MPC_TIME_OFF_DAY]);
-    return (uint32_t)days * 86400u + (uint32_t)t[MPC_TIME_OFF_HOUR] * 3600u +
-           (uint32_t)t[MPC_TIME_OFF_MIN] * 60u + (uint32_t)t[MPC_TIME_OFF_SEC];
-}
-
-static int32_t f32_bits(float x)
-{
-    int32_t b;
-    memcpy(&b, &x, 4);
-    return b;
-}
-
+/* CAL_POINT 0x23 (rewizja 2.2, ADR 0010 CanBusCommon): silnik wsc_cal,
+ * porty w node_cal. Kolejnosc odmow normatywna — prowadzi ja silnik. */
 static void cmd_cal_point(const wsc_frame_t *f, uint8_t arg)
 {
-    const uint8_t op = MPC_REQ_CAL_POINT;
-    node_adc_ch_t ch;
-    uint8_t id_c0, id_c1;
-    float unit;            /* jednostka wielkosci w SI: mV -> 1e-3 V, uA -> 1e-6 A */
-    int32_t min_dx;
-    if (arg == MPC_QTY_SUPPLY_VOLTAGE) {
-        ch = NODE_ADC_CH_VIN; id_c0 = MPC_PARAM_CAL_VIN_C0; id_c1 = MPC_PARAM_CAL_VIN_C1;
-        unit = 1.0e-3f; min_dx = CAL_MIN_DX_MV;
-    } else if (arg == MPC_QTY_SUPPLY_CURRENT) {
-        ch = NODE_ADC_CH_IIN; id_c0 = MPC_PARAM_CAL_ISENS_C0; id_c1 = MPC_PARAM_CAL_ISENS_C1;
-        unit = 1.0e-6f; min_dx = CAL_MIN_DX_UA;
-    } else {
-        send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u);
-        return;
-    }
-    if (f->dlc < 5u || f->data[0] > 1u) {
-        send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u);
-        return;
-    }
-    if (param_i32(MPC_PARAM_CAL_LOCK, 1) != 0) {
-        send_response(op, arg, MPC_ERR_READONLY, NULL, 0u);
-        return;
-    }
-    int32_t  x;
-    uint32_t spread;
-    if (node_adc_window(ch, &x, &spread) != NODE_ADC_WIN_OK) {
-        send_response(op, arg, MPC_ERR_NOT_READY, NULL, 0u);
-        return;
-    }
-    const uint8_t point = f->data[0];
-    const int32_t ref = (int32_t)((uint32_t)f->data[1] | ((uint32_t)f->data[2] << 8) |
-                                  ((uint32_t)f->data[3] << 16) | ((uint32_t)f->data[4] << 24));
-    cal_pair_t *c = &s_cal[(ch == NODE_ADC_CH_IIN) ? 1 : 0];
-    const uint32_t now = HAL_GetTick();
-
-    uint8_t d[6];
-    put_u32(&d[0], (uint32_t)x);
-    put_u16(&d[4], sat16(spread));
-
-    if (point == 0u) {
-        c->a_valid = true;
-        c->ref_a = ref;
-        c->x_a = x;
-        c->t_a = now;
-        send_response(op, arg, MPC_OK, d, sizeof(d));
-        return;
-    }
-
-    if (!c->a_valid || (uint32_t)(now - c->t_a) > CAL_PAIR_TTL_MS) {
-        c->a_valid = false;
-        send_response(op, arg, MPC_ERR_NOT_READY, NULL, 0u);
-        return;
-    }
-    const int32_t dx = x - c->x_a;
-    if (dx < min_dx && dx > -min_dx) {
-        send_response(op, arg, MPC_ERR_OUT_OF_RANGE, NULL, 0u);
-        return;
-    }
-    /* Wspolczynniki wzgledem wartosci nominalnej; c0 w jednostkach SI parametru. */
-    const float c1 = (float)(ref - c->ref_a) / (float)dx;
-    const float c0 = ((float)c->ref_a - c1 * (float)c->x_a) * unit;
-
-    int32_t old_c1 = 0;
-    (void)wsc_config_get(id_c1, &old_c1);
-    int st = wsc_config_set(id_c1, f32_bits(c1));
-    if (st == MPC_OK) {
-        st = wsc_config_set(id_c0, f32_bits(c0));
-        if (st != MPC_OK) {
-            (void)wsc_config_set(id_c1, old_c1);      /* nic nie zapisano */
-        }
-    }
+    uint8_t d[MPC_CAL_POINT_RESP_LEN];
+    uint8_t dlen = 0u;
+    uint8_t changed[WSC_CAL_MAX_CHANGED];
+    uint8_t nch = 0u;
+    const uint8_t st = wsc_cal_point(arg, f->data, f->dlc, HAL_GetTick(),
+                                     d, &dlen, changed, &nch);
     if (st != MPC_OK) {
-        send_response(op, arg, MPC_ERR_OUT_OF_RANGE, NULL, 0u);
+        send_response(MPC_REQ_CAL_POINT, arg, st, NULL, 0u);
         return;
     }
-    (void)wsc_config_set(MPC_PARAM_CAL_DATE, (int32_t)rtc_unix_now());
-    c->a_valid = false;
-    node_adc_reload_cal();
-    send_response(op, arg, MPC_OK, d, sizeof(d));
-    config_changed(id_c0);
-    config_changed(id_c1);
-    config_changed(MPC_PARAM_CAL_DATE);
+    send_response(MPC_REQ_CAL_POINT, arg, MPC_OK, d, dlen);
+    for (uint8_t i = 0; i < nch; ++i) { config_changed(changed[i]); }
 }
 
 static void cmd_status_ext(uint8_t arg)
@@ -565,21 +490,21 @@ static void cmd_status_ext(uint8_t arg)
     uint8_t err2 = 0u;
     if (s_addr_conflict)                              { err2 |= MPC_STATUS_ERR2_ADDR_CONFLICT; }
     if (param_i32(MPC_PARAM_CAL_LOCK, 1) != 0)        { err2 |= MPC_STATUS_ERR2_CAL_LOCKED; }
-    if (node_timesync_source() == MPC_TIME_SOURCE_NONE) { err2 |= MPC_STATUS_ERR2_TIME_UNSYNCED; }
+    if (wsc_timesync_source() == MPC_TIME_SOURCE_NONE) { err2 |= MPC_STATUS_ERR2_TIME_UNSYNCED; }
     if (wsc_safety_fault_count() >= 3u)               { err2 |= MPC_STATUS_ERR2_RESET_LOOP; }
     d[MPC_STATUS_EXT_OFF_ERR2] = err2;
     put_u32(&d[MPC_STATUS_EXT_OFF_UPTIME_S], now / 1000u);
     put_u16(&d[MPC_STATUS_EXT_OFF_BOOT_COUNT], wsc_safety_boot_count());
     d[MPC_STATUS_EXT_OFF_LAST_FAULT]  = wsc_safety_last_fault();
     d[MPC_STATUS_EXT_OFF_POST_MASK]   = wsc_selftest_fail();
-    d[MPC_STATUS_EXT_OFF_TIME_SOURCE] = node_timesync_source();
-    put_u16(&d[MPC_STATUS_EXT_OFF_TIME_AGE_S], node_timesync_age_s(now));
+    d[MPC_STATUS_EXT_OFF_TIME_SOURCE] = wsc_timesync_source();
+    put_u16(&d[MPC_STATUS_EXT_OFF_TIME_AGE_S], wsc_timesync_age_s(now));
     send_stream_blob(MPC_REQ_GET_STATUS_EXT, arg, d, sizeof(d));
 }
 
 static uint32_t i2c_errors(void)
 {
-    return s_i2c_err + node_timesync_rtc_errors();
+    return s_i2c_err + wsc_timesync_rtc_errors();
 }
 
 static void cmd_get_counters(uint8_t arg)
@@ -682,7 +607,7 @@ static void handle_request(const wsc_frame_t *f)
     /* SET_TIME_SYNC: rozgloszenie bez odpowiedzi; ARG = adres zrodla. */
     if (op == MPC_REQ_SET_TIME_SYNC) {
         if (node == MPC_NODE_BROADCAST || node == s_node) {
-            node_timesync_rx(arg, f->data, f->dlc, HAL_GetTick());
+            wsc_timesync_rx(arg, f->data, f->dlc, HAL_GetTick());
         }
         return;
     }
@@ -718,6 +643,7 @@ static void handle_request(const wsc_frame_t *f)
                 break;
             }
             wsc_config_load_defaults();
+            wsc_cal_reset();                 /* porzucenie punktow A */
             send_response(op, arg, MPC_OK, NULL, 0u);
             apply_all_params();
             break;
@@ -732,12 +658,12 @@ static void handle_request(const wsc_frame_t *f)
         case MPC_REQ_SET_TIME:
             if (f->dlc < MPC_TIME_LEN) { send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u); break; }
             if (!time_fields_ok(f->data)) { send_response(op, arg, MPC_ERR_OUT_OF_RANGE, NULL, 0u); break; }
-            if (wsc_mcp79410_write_time(f->data)) { s_rtc_set = true; send_response(op, arg, MPC_OK, NULL, 0u); }
+            if (wsc_mcp79410_write_time(f->data)) { node_cal_rtc_set(); send_response(op, arg, MPC_OK, NULL, 0u); }
             else { s_i2c_err++; send_response(op, arg, MPC_ERR_SENSOR_ABSENT, NULL, 0u); }
             break;
 
         case MPC_REQ_GET_STATUS: {
-            wsc_status_refresh();
+            status_update();
             uint8_t st[MPC_STATUS_LEN];
             wsc_status_snapshot(st);
             send_response(op, arg, MPC_OK, st, MPC_STATUS_LEN);
@@ -862,7 +788,7 @@ static void task_heartbeat(void *ctx)
     if (wsc_safety_stack_free() < 128u)  { flags |= MPC_EVT_HEARTBEAT_FLAGS_STACK_LOW; }
     if (wsc_safety_fault_count() >= 3u)  { flags |= MPC_EVT_HEARTBEAT_FLAGS_RESET_LOOP; }
     if (wsc_selftest_fail() != 0u)       { flags |= MPC_EVT_HEARTBEAT_FLAGS_SELFTEST; }
-    if (node_timesync_synced(now))       { flags |= MPC_EVT_HEARTBEAT_FLAGS_TIME_SYNCED; }
+    if (wsc_timesync_synced(now))       { flags |= MPC_EVT_HEARTBEAT_FLAGS_TIME_SYNCED; }
 
     uint8_t d[MPC_EVT_HEARTBEAT_LEN];
     put_u16(&d[MPC_EVT_HEARTBEAT_OFF_UPTIME_S], up);
@@ -931,11 +857,18 @@ void wsc_app_init(void)
     wsc_safety_early_init();            /* pulapki, PVD, malowanie stosu, rekord diag. */
     (void)wsc_selftest_post();          /* RAM, CRC obrazu, CPU, zegar                 */
     s_reset_cause = read_reset_cause();
-    wsc_status_init();
-    wsc_status_set_reset_cause(s_reset_cause);
 
     wsc_config_init();
+    s_cfg_reset = !config_in_range();
+    if (s_cfg_reset) { wsc_config_load_defaults(); }
+
+    /* Okno inicjalizacji: dwa okresy pomiaru, nie mniej niz 5 s. */
+    uint32_t grace = 2u * (uint32_t)param_i32(MPC_PARAM_MEASURE_PERIOD, 1000);
+    if (grace < STATUS_GRACE_MIN_MS) { grace = STATUS_GRACE_MIN_MS; }
+    wsc_status_init(grace);
+    wsc_status_set_reset_cause(s_reset_cause);
     wsc_status_set_config_ok(true);
+    wsc_status_note_nvm_error(s_cfg_reset);
     s_node = (uint8_t)param_i32(MPC_PARAM_NODE_ID, MPC_NODE_DEFAULT);
     s_low_power = param_i32(MPC_PARAM_LOW_POWER, 1) != 0;
     apply_can_io();
@@ -944,13 +877,15 @@ void wsc_app_init(void)
     const bool rtc_ok = wsc_mcp79410_init(&hi2c1);
     if (!rtc_ok) { s_i2c_err++; }
     wsc_status_set_rtc_ok(rtc_ok);
+    wsc_status_set_i2c_ok(rtc_ok);
     (void)wsc_clock_lse_trim(1000u);
 
     const bool fxos = fxos_probe();
     node_adc_init(&hadc1);
+    node_cal_init();
     gnss_port_init(&huart2, &htim2);
-    node_timesync_init();
-    wsc_can_init(&hcan1);
+    wsc_timesync_init(wsc_mcp79410_set_unix);
+    wsc_can_init(&hcan1, s_node);
 
     send_boot();
     node_sensors_init(fxos, on_sensor_event);   /* SENSOR_FAULT FXOS po BOOT */
@@ -981,11 +916,11 @@ void wsc_app_run(void)
 
     gnss_port_poll();
     node_sensors_run(now);
-    node_timesync_run(now);
+    wsc_timesync_run(now);
 
     if ((uint32_t)(now - s_status_last) >= STATUS_PERIOD_MS) {
         s_status_last = now;
-        wsc_status_refresh();
+        status_update();
         uint8_t alarm[MPC_EVT_CRITICAL_ALARM_LEN];
         if (wsc_status_take_alarm(alarm)) {
             send_event(MPC_EVTSRC_SYSTEM, MPC_EVT_CRITICAL_ALARM, alarm, sizeof(alarm));

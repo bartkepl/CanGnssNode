@@ -6,8 +6,8 @@
  * 
  * Urzadzenie      : CanGnssNode (DEVICE_TYPE 0x0003)
  * Profil wspolny  : 2
- * Rewizja         : 2.1
- * Skrot bazy      : 46c5b193bd6273b0
+ * Rewizja         : 2.2
+ * Skrot bazy      : 3a7233327025a3c7
  */
 #include "protocol_gen.h"
 
@@ -21,6 +21,7 @@ const mpc_param_desc_t mpc_param_table[MPC_PARAM_COUNT] = {
   { MPC_PARAM_HEARTBEAT_PERIOD, MPC_PTYPE_U16, MPC_ACC_RW, MPC_STORE_NV, 0, 1000, 60000, 10000 },  /* Okres zdarzenia HEARTBEAT. Host uznaje wezel za utracony po braku HEARTBEAT przez 3 okresy. */
   { MPC_PARAM_TIME_SYNC_PERIOD, MPC_PTYPE_U16, MPC_ACC_RW, MPC_STORE_NV, 0, 0, 3600, 10 },  /* Okres nadawania SET_TIME_SYNC przez wzorzec czasu. 0 = wezel nie nadaje czasu (wzorzec wylaczony). */
   { MPC_PARAM_TIME_HOLDOVER, MPC_PTYPE_U16, MPC_ACC_RW, MPC_STORE_NV, 0, 0, 65535, 600 },  /* Jak dlugo po utracie wzorca (fix, PPS) zrodlo nadaje dalej z flaga HOLDOVER. Po tym czasie milknie. 0 = milknie od razu. */
+  { MPC_PARAM_CAL_DATE, MPC_PTYPE_U32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, 0, (int32_t)0xFFFFFFFFu, 0 },  /* Czas UNIX ostatniej kalibracji torow. Wpisywany przez wezel przy CAL_POINT B z RTC; 0, gdy zegar nie byl ustawiany od startu (SET_TIME ani przyjete SET_TIME_SYNC). Recznie przy CAL_LOCK = 0. */
   { MPC_PARAM_EN_GNSS, MPC_PTYPE_U8, MPC_ACC_RW, MPC_STORE_NV, 0, 0, 1, 1 },  /* Aktywacja odbiornika GNSS. 0 = modul w trybie Standby (PMTK161). */
   { MPC_PARAM_EN_IMU, MPC_PTYPE_U8, MPC_ACC_RW, MPC_STORE_NV, 0, 0, 1, 1 },  /* Aktywacja czujnika FXOS8700CQ i wielkosci orientacji. */
   { MPC_PARAM_GNSS_CONSTELLATIONS, MPC_PTYPE_U8, MPC_ACC_RW, MPC_STORE_NV, 0, 1, 15, 7 },  /* Konstelacje (PMTK353): bit0 GPS, bit1 GLONASS, bit2 Galileo, bit3 QZSS. */
@@ -45,10 +46,14 @@ const mpc_param_desc_t mpc_param_table[MPC_PARAM_COUNT] = {
   { MPC_PARAM_CAL_VIN_C1, MPC_PTYPE_F32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, 1056964608, 1069547520, 1065353216 },  /* Napiecie zasilania: wzmocnienie c1 wzgledem nominalnego dzielnika 1M/100k. */
   { MPC_PARAM_CAL_ISENS_C0, MPC_PTYPE_F32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, -1165815185, 981668463, 0 },  /* Prad zasilania: offset c0 (I = c1 * I_nom + c0). */
   { MPC_PARAM_CAL_ISENS_C1, MPC_PTYPE_F32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, 1056964608, 1069547520, 1065353216 },  /* Prad zasilania: wzmocnienie c1 wzgledem nominalnego INA186A4 (G = 200, shunt 0.5 Ohm). */
-  { MPC_PARAM_CAL_DATE, MPC_PTYPE_U32, MPC_ACC_RW, MPC_STORE_NV, MPC_PFLAG_CALIBRATION, 0, 4294967295, 0 },  /* Czas UNIX ostatniej kalibracji torow MCU. Wpisywany przez wezel przy CAL_POINT B z RTC (0, gdy zegar nie byl ustawiany od startu); recznie przy CAL_LOCK = 0. */
 };
 
 const uint8_t mpc_sensor_ids[MPC_SENSOR_COUNT] = { MPC_SENSOR_GNSS, MPC_SENSOR_FXOS8700CQ, MPC_SENSOR_ORIENTATION, MPC_SENSOR_SUPPLY_MON, MPC_SENSOR_MCU };
 
 const uint8_t mpc_channel_ids[MPC_CHANNEL_COUNT] = { MPC_CH_LATITUDE, MPC_CH_LONGITUDE, MPC_CH_ALTITUDE, MPC_CH_SPEED, MPC_CH_COURSE, MPC_CH_SATELLITES, MPC_CH_HDOP, MPC_CH_FIX_TYPE, MPC_CH_PITCH, MPC_CH_ROLL, MPC_CH_HEADING_MAG, MPC_CH_MOTION_STATE, MPC_CH_SUPPLY_VOLTAGE, MPC_CH_SUPPLY_CURRENT, MPC_CH_MCU_TEMP, MPC_CH_VDDA };
+
+const mpc_cal_channel_t mpc_cal_channels[MPC_CAL_CHANNEL_COUNT] = {
+  { 0x12u /* SUPPLY_VOLTAGE */, MPC_PARAM_CAL_VIN_C0, MPC_PARAM_CAL_VIN_C1, 0.001f },
+  { 0x13u /* SUPPLY_CURRENT */, MPC_PARAM_CAL_ISENS_C0, MPC_PARAM_CAL_ISENS_C1, 1e-06f },
+};
 

@@ -1,6 +1,6 @@
 # ADR 0006 — Kalibracja torów pomiarowych MCU
 
-**Stan:** przyjęta
+**Stan:** przyjęta; numery i silnik komendy zmienione przez [ADR 0007](0007-migracja-rewizja-2-2.md)
 **Data:** 2026-12-13
 **Dotyczy:** `node_adc` (przeliczenie i korekcja), `wsc_app` (`CAL_POINT`),
 `wsc_config` (zakresy typów bez znaku), parametry `CAL_VIN_*`,
@@ -191,3 +191,18 @@ go przejmuje.
   i rozrzut, blokada i zapis.
 - Kalibracja egzemplarza #1 wchodzi do zamknięcia E2, po zaliczeniu
   `canconf`.
+
+## Zmiana 2026-12-14 (ADR 0007)
+
+Zgłoszenie do CanBusCommon przyjęto w rewizji 2.2. Od obrazu build 4:
+
+- `CAL_POINT` ma numer wspólny 0x23 (zamiast 0x85);
+- `CAL_DATE` jest parametrem uniwersalnym 0x0D (zamiast 0x38);
+- komendę obsługuje wspólny silnik `wsc_cal`. Minimalny odstęp punktów
+  wynosi 5 % i co najmniej 1 jednostkę (zamiast 1 V / 2 mA). Kolejność
+  odmów jest normatywna: `ERR_BAD_PARAM`, `ERR_READONLY`, `ERR_NOT_READY`,
+  `ERR_OUT_OF_RANGE`.
+
+Model, okno, punkty pomiarowe i kryteria pozostają bez zmian. Punkty
+z części metrologicznej (pkt 2 i 3: 9/24 V, ok. 20/27 mA) spełniają nową
+regułę odstępu.

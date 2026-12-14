@@ -5,30 +5,35 @@ startu, protokół widoczny na magistrali, rozmieszczenie pamięci i mechanizmy
 niezawodności. Decyzje uzasadniają ADR-y w [adr/](adr/), a kolejność etapów
 określa [PLAN.md](PLAN.md) §7.
 
-**Stan:** etap E2, obraz `app-v0.1` build 3. Protokół: CanBusCommon profil 2,
-rewizja 2.1, `DEVICE_TYPE` 0x0003, adres domyślny 0x20.
+**Stan:** etap E2, obraz `app-v0.2` build 4. Protokół: CanBusCommon profil 2,
+rewizja 2.2, `DEVICE_TYPE` 0x0003, adres domyślny 0x20.
 
 ## 1. Budowa
 
 Warstwa aplikacji ma układ aplikacji MPSWP
-([ADR 0005](adr/0005-baza-aplikacji-mpswp.md)). Moduły `wsc_*` należą do
-rodziny wspólnej dla węzłów; moduły `node_*` i `gnss_*` są właściwe dla tego
-węzła.
+([ADR 0005](adr/0005-baza-aplikacji-mpswp.md)). Moduły `wsc_*` pochodzą ze
+wspólnej bazy firmware `common/firmware` (ADR 0011 CanBusCommon,
+[ADR 0007](adr/0007-migracja-rewizja-2-2.md)) i nie mają kopii w `Core/`.
+Projekt CubeIDE kompiluje je przez folder połączony `Core/WscSrc`, a
+konfigurację płytki daje `Core/Inc/wsc_port.h`. Moduły `node_*` i `gnss_*`
+są właściwe dla tego węzła, a `wsc_app` jest jego warstwą aplikacji.
 
 | Moduł | Rola | Pochodzenie |
 |---|---|---|
 | `wsc_app` | rozdzielnik komend, zadania cykliczne, start, pętla główna | układ wg MPSWP, treść własna |
-| `wsc_can` | kolejki CAN, liczniki, odzysk po bus-off | MPCC @ 351806e (`TX_FRAMES` przy `TXOK`) |
-| `wsc_clock` | LSE (bypass z MFP MCP79410) i autotrim MSI | MPCC @ 351806e |
-| `wsc_mcp79410` | RTC: start, wyjście 32,768 kHz, czas | MPCC @ 351806e |
-| `wsc_config`, `wsc_nvm_flash` | parametry z `device.yaml`, zapis w ostatniej stronie flash | MPSWP @ 8a686e9; zakresy typów bez znaku porównywane bez znaku (ADR 0006) |
-| `wsc_safety` | obsługa wyjątków CPU, rekord usterek w `.noinit`, PVD, zapas stosu | MPSWP @ 8a686e9 |
-| `wsc_watchdog` | IWDG, 4 s | MPSWP @ 8a686e9 |
-| `wsc_sched` | planista zadań cyklicznych | MPSWP @ 8a686e9 |
-| `wsc_selftest` | POST i autotest okresowy | MPSWP @ 8a686e9 + porównanie z metadanymi bootloadera |
-| `wsc_status` | obraz `GET_STATUS`, alarm krytyczny | MPSWP @ 8a686e9, źródła stanu z `node_sensors` |
+| `wsc_can` | kolejki CAN, filtry NODE / 0xFF, liczniki, odzysk po bus-off | `common/firmware` |
+| `wsc_clock` | LSE (bypass z MFP MCP79410) i autotrim MSI | `common/firmware` |
+| `wsc_mcp79410` | RTC: start, wyjście 32,768 kHz, czas | `common/firmware` |
+| `wsc_config`, `wsc_nvm_flash` | parametry z `device.yaml`, zapis w ostatniej stronie flash; zakresy w dziedzinie typu | `common/firmware` |
+| `wsc_safety` | obsługa wyjątków CPU, rekord usterek w `.noinit`, PVD, zapas stosu | `common/firmware` |
+| `wsc_watchdog` | IWDG, 4 s | `common/firmware` |
+| `wsc_sched` | planista zadań cyklicznych | `common/firmware` |
+| `wsc_selftest` | POST i autotest okresowy, CRC wobec metadanych bootloadera | `common/firmware` |
+| `wsc_status` | obraz `GET_STATUS`, alarm krytyczny; stan czujników i ADC podaje `wsc_app` | `common/firmware` |
+| `wsc_timesync` | odbiorca `SET_TIME_SYNC` (zdolność `TIME_SYNC`) | `common/firmware` (z `node_timesync` tego węzła) |
+| `wsc_cal` | silnik `CAL_POINT` / `CAL_DATE` | `common/firmware` |
+| `node_cal` | porty `wsc_cal`: okno toru, czas RTC, przeładowanie korekcji | własny ([ADR 0007](adr/0007-migracja-rewizja-2-2.md)) |
 | `node_sensors` | stan czujników, kanały telemetrii, odczyty `READ_SENSOR` | własny |
-| `node_timesync` | odbiorca `SET_TIME_SYNC` (zdolność `TIME_SYNC`) | własny |
 | `node_adc` | napięcie i prąd zasilania z kalibracją i oknem kalibracyjnym, VDDA, temperatura MCU | własny ([ADR 0006](adr/0006-kalibracja-torow-mcu.md)) |
 | `gnss_port`, `gnss_nmea` | NMEA po USART2 (DMA), PPS na TIM2_CH2, PMTK | własny |
 | `protocol_gen` | tablice i stałe z `device.yaml` | generowany (`common/protocol/generate.py`) |
@@ -52,14 +57,16 @@ CubeMX:
    - zakres zegara.
 3. Przyczyna resetu z `RCC_CSR`, a potem skasowanie flag. Bootloader flag
    nie kasuje, bo przechodzi do aplikacji skokiem, bez resetu.
-4. Parametry z NVM. Gdy brak ważnej strony, wartości domyślne. Adres węzła
-   z `NODE_ID`, transceiver w trybie normalnym, terminacja według
+4. Parametry z NVM. Gdy brak ważnej strony albo którakolwiek wartość jest
+   spoza zakresu (§5), wartości domyślne. Okno startowe statusu, adres
+   węzła z `NODE_ID`, transceiver w trybie normalnym, terminacja według
    `CAN_TERMINATION`.
 5. MCP79410: start oscylatora i wyjście 32,768 kHz. Potem LSE w trybie
    bypass i autotrim MSI (MSIPLL).
 6. Sonda FXOS8700CQ: zasilenie, `WHO_AM_I`, wyłączenie. Do etapu E5 IMU
    pozostaje bez zasilania.
-7. Start ADC, portu GNSS, odbiorcy osi czasu i CAN.
+7. Start ADC, portów kalibracji, portu GNSS, odbiorcy osi czasu i CAN
+   z filtrami na własny adres i 0xFF.
 8. Zdarzenie `BOOT`, a po nim `SENSOR_FAULT` dla czujnika zadeklarowanego,
    który nie odpowiada.
 9. Zadania cykliczne, a na końcu watchdog: po wszystkich operacjach
@@ -72,7 +79,7 @@ Każda iteracja `wsc_app_run()` wykonuje kolejno:
 - odświeżenie watchdoga;
 - kontrolę i odzysk CAN;
 - obsługę żądań;
-- `gnss_port_poll`, `node_sensors_run`, `node_timesync_run`;
+- `gnss_port_poll`, `node_sensors_run`, `wsc_timesync_run`;
 - odświeżenie statusu co 200 ms;
 - nadawanie;
 - planistę zadań.
@@ -97,12 +104,12 @@ Adresu nie zmienia samoczynnie.
 
 ### 4.1 Zdolności
 
-`CAPABILITIES` = **0x000237FF**. Zgłoszone są wyłącznie zdolności
+`CAPABILITIES` = **0x004237FF**. Zgłoszone są wyłącznie zdolności
 zaimplementowane w obrazie:
 
 | Zgłoszone | Bity |
 |---|---|
-| `TELEMETRY`, `SENSORS`, `PARAMS_NV`, `RTC`, `BOOTLOADER`, `TIME_SYNC`, `LIST_PARAMS`, `LIST_CHANNELS`, `COUNTERS`, `SELF_TEST`, `CAL_LOCK`, `ADDR_CONFLICT_DETECT`, `STATUS_EXT`, `GNSS` | 0–10, 12, 13, 17 |
+| `TELEMETRY`, `SENSORS`, `PARAMS_NV`, `RTC`, `BOOTLOADER`, `TIME_SYNC`, `LIST_PARAMS`, `LIST_CHANNELS`, `COUNTERS`, `SELF_TEST`, `CAL_LOCK`, `ADDR_CONFLICT_DETECT`, `STATUS_EXT`, `GNSS`, `CAL_POINT` | 0–10, 12, 13, 17, 22 |
 
 | Niezgłoszone | Kiedy dojdzie |
 |---|---|
@@ -110,7 +117,7 @@ zaimplementowane w obrazie:
 | `TIME_SYNC_PRECISE` (bit 21) | E4b |
 | `RANGE_LIMITS`, `SENSOR_FUSION`, `OUTPUTS`, `DISPLAY` | nie dotyczą węzła |
 
-Pełny zestaw docelowy z `device.yaml` to 0x001237FF.
+Pełny zestaw docelowy z `device.yaml` to 0x005237FF.
 
 ### 4.2 Komendy
 
@@ -138,12 +145,12 @@ Pełny zestaw docelowy z `device.yaml` to 0x001237FF.
 | 0x20 | `GET_STATUS_EXT` | `STREAM` 13 B |
 | 0x21 | `SELF_TEST` | OK + maska wyników (jak POST) |
 | 0x22 | `CLEAR_COUNTERS` | OK |
+| 0x23 | `CAL_POINT` | punkt kalibracji toru zasilania (§4.7) |
 | 0x80 | `READ_FIX` | `STREAM` 32 B; bez epoki → `ERR_NOT_READY` |
 | 0x81 | `GET_GNSS_TIME` | 7 B: UNIX, ms, jakość |
 | 0x82 | `GET_SKY` | `STREAM` 8 B |
 | 0x83 | `GNSS_RESTART` | bajt 0xC5, typ 1–4 (PMTK101–104) |
-| 0x85 | `CAL_POINT` | punkt kalibracji toru zasilania (§4.7) |
-| pozostałe | — | `ERR_UNKNOWN_CMD`, w tym `MAG_CAL` (E5), opcode'y wycofane 0x0E–0x11 i zakres bootloadera 0x70–0x7F |
+| pozostałe | — | `ERR_UNKNOWN_CMD`, w tym `MAG_CAL` (E5), dawny `CAL_POINT` 0x85, opcode'y wycofane 0x0E–0x11 i zakres bootloadera 0x70–0x7F |
 
 `WRITE_PARAM` (0x05) odrzuca zapis w tej kolejności:
 
@@ -177,9 +184,9 @@ odsłonięte są te, których funkcja jest częścią obrazu
 | 0x07 | `LOW_POWER` | `WFI` w pętli głównej |
 | 0x09 | `CAL_LOCK` | blokada zapisu parametrów kalibracyjnych (domyślnie 1) |
 | 0x0A | `HEARTBEAT_PERIOD` | okres HEARTBEAT |
+| 0x0D | `CAL_DATE` | czas UNIX ostatniej kalibracji; wpisuje go `CAL_POINT` |
 | 0x34–0x35 | `CAL_VIN_C0`, `CAL_VIN_C1` | `V = c1 · V_nom + c0` w kanale `SUPPLY_VOLTAGE` |
 | 0x36–0x37 | `CAL_ISENS_C0`, `CAL_ISENS_C1` | `I = c1 · I_nom + c0` w kanale `SUPPLY_CURRENT` |
-| 0x38 | `CAL_DATE` | czas UNIX ostatniej kalibracji; wpisuje go `CAL_POINT` |
 
 Parametry odsłaniane w kolejnych etapach:
 
@@ -297,7 +304,8 @@ nie zmienia `TIME_SOURCE`.
 ### 4.7 Kalibracja torów zasilania
 
 Decyzję i procedurę opisuje [ADR 0006](adr/0006-kalibracja-torow-mcu.md),
-a wyniki trafiają do protokołu według
+komendę wspólną i silnik — [ADR 0007](adr/0007-migracja-rewizja-2-2.md)
+(rewizja 2.2), a wyniki trafiają do protokołu według
 [szablonu](pomiary/kalibracja-SZABLON.md). Model jest liniowy:
 `y = c1 · y_nom + c0`. Korekcja działa w `node_adc`, więc telemetria,
 `READ_AVG` i `READ_SENSOR` widzą tę samą wartość.
@@ -305,7 +313,8 @@ a wyniki trafiają do protokołu według
 Wartość nominalna jest liczona bez obcinania, z krokiem ok. 2,2 mV
 i 2 µA.
 
-**`CAL_POINT` (0x85).**
+**`CAL_POINT` (0x23).** Obsługuje wspólny silnik `wsc_cal`; tory
+kalibrowane wymienia sekcja `calibration_channels` w `device.yaml`.
 
 - ARG = 0x12 (`SUPPLY_VOLTAGE`) albo 0x13 (`SUPPLY_CURRENT`); każdy tor
   kalibruje się osobno.
@@ -324,12 +333,14 @@ i 2 µA.
   zapisywane.
 - Trwałość daje dopiero `SAVE_CONFIG`.
 
+Kody odmowy, w kolejności sprawdzania (normatywnej):
+
 | Kod | Kiedy |
 |---|---|
+| `ERR_BAD_PARAM` | inny kanał, dane inne niż 5 B, numer punktu > 1 |
 | `ERR_READONLY` | `CAL_LOCK` = 1 |
-| `ERR_NOT_READY` | niepełne okno (pierwsze 16 s), pomiar nasycony w oknie, punkt B bez A, para starsza niż 10 min |
-| `ERR_OUT_OF_RANGE` | punkty bliżej niż 1 V albo 2 mA, współczynnik poza zakresem parametru |
-| `ERR_BAD_PARAM` | inny kanał, dane krótsze niż 5 B, numer punktu > 1 |
+| `ERR_NOT_READY` | niepełne okno (pierwsze 16 s), pomiar nasycony w oknie, punkt B bez A, para starsza niż 600 s |
+| `ERR_OUT_OF_RANGE` | punkty bliżej niż 5 % większej z wartości albo niż 1 jednostka, współczynnik poza zakresem parametru |
 
 **Przebieg dla jednego toru** (jeden multimetr):
 
@@ -357,7 +368,7 @@ Wskazanie zasilacza nie jest używane.
 
 Kalibracja ginie przy aktualizacji zmieniającej liczbę parametrów i po
 `LOAD_DEFAULTS`. Współczynniki przywraca się wtedy z protokołu
-(`WRITE_PARAM` 0x34–0x38 przy `CAL_LOCK` = 0) albo kalibruje od nowa.
+(`WRITE_PARAM` 0x34–0x37 i 0x0D przy `CAL_LOCK` = 0) albo kalibruje od nowa.
 
 ## 5. Pamięć
 
@@ -382,12 +393,19 @@ Strona zostaje odrzucona, gdy:
 Węzeł startuje wtedy z wartościami domyślnymi. Zmiana liczby parametrów
 w `device.yaml` oznacza więc powrót do wartości domyślnych po aktualizacji.
 
+Nagłówek nie identyfikuje układu tablicy. Obraz o tej samej liczbie
+parametrów, ale innej kolejności, odczytałby wartości przesunięte. Dlatego
+po odczycie każdy parametr RW przechodzi kontrolę zakresu. Pierwsza
+odrzucona wartość przywraca wartości domyślne i ustawia `NVM_ERROR` do
+najbliższego udanego `SAVE_CONFIG`
+([ADR 0007](adr/0007-migracja-rewizja-2-2.md) pkt 7).
+
 **`.noinit`.** Sekcja przeżywa reset miękki. Przy zaniku zasilania magic
 rekordu się nie zgadza i rekord jest zakładany od nowa.
 
 Bootloader po każdym resecie używa RAM 0x20000000–0x20000694 (`.data`,
-`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x20000DA8
-(mapa linkera obrazu E2 build 3), więc się nie nakładają. Każde zmniejszenie
+`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x20000DC4
+(mapa linkera obrazu E2 build 4), więc się nie nakładają. Każde zmniejszenie
 `.data` + `.bss` aplikacji poniżej 0x694 B wymaga ponownego sprawdzenia
 mapy.
 
@@ -402,7 +420,7 @@ mapy.
 | test okresowy | CRC obszaru programu porcjami (pełny przebieg ok. 30 s), bufor RAM, licznik korekt ECC |
 | PVD | VDD < ok. 2,9 V → flaga `VDD_LOW` |
 | stos | zapas < 128 B → flaga `STACK_LOW` |
-| CAN | automatyczna retransmisja (ADR 0008 CanBusCommon); odzysk po bus-off z `BUS_RECOVERED` |
+| CAN | automatyczna retransmisja (ADR 0008 CanBusCommon); układ bitu BS1 5 / BS2 2 / SJW 2, tolerancja zegara ok. 0,98 % (ADR 0009 CanBusCommon); odzysk po bus-off z `BUS_RECOVERED` |
 
 ## 7. Weryfikacja etapu
 
@@ -411,7 +429,7 @@ badania trafia do `MANIFEST.txt` wydania.
 
 **Przebieg:**
 
-1. Obraz `releases/app-v0.1-build3` wgrany przez CanSensorHub. Pierwsza
+1. Obraz `releases/app-v0.2-build4` wgrany przez CanSensorHub. Pierwsza
    aktualizacja z działającej aplikacji przez `ENTER_BOOTLOADER`.
 2. `BOOT`:
    - `POST_MASK` = 0;
@@ -458,3 +476,22 @@ Kontrole SYN-003 i SYN-005 sprawdzają w E2, że węzeł nie nadaje
   odrzucany.
 - Liczba parametrów 33 → 34. Pierwszy start po aktualizacji przywraca
   wartości domyślne.
+
+## 10. Zmiany w obrazie E2 build 4
+
+Przejście na rewizję 2.2 i wspólną bazę firmware
+([ADR 0007](adr/0007-migracja-rewizja-2-2.md)):
+
+- `CAL_POINT` 0x85 → wspólne 0x23, `CAL_DATE` 0x38 → uniwersalne 0x0D,
+  zdolność `CAL_POINT`; komendę obsługuje silnik `wsc_cal`. Zmieniają się
+  reguła odstępu punktów i kolejność odmów (§4.7).
+- Moduły `wsc_*` i odbiorca osi czasu z `common/firmware`, bez kopii
+  w `Core/`.
+- Filtry CAN przyjmują tylko ramki z polem NODE równym adresowi węzła albo
+  0xFF.
+- Układ bitu CAN aplikacji BS1 5 / BS2 2 / SJW 2 (próbkowanie 75 %).
+  Bootloader pozostaje przy BS1 6 / BS2 1 do najbliższej pracy z SWD.
+- Kontrola zakresów konfiguracji wczytanej z NVM (§5).
+- Liczba parametrów bez zmian (34), ale inny układ tablicy. Pierwszy start
+  po build 3 z zapisaną konfiguracją przywraca wartości domyślne
+  i ustawia `NVM_ERROR`.
