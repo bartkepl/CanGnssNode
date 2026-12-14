@@ -1,0 +1,41 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.3
+ Build revision  : 6
+ Commit zrodla   : 0acc426   (common: 86880b8, base_hash 3a7233327025a3c7)
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 46336      (0xB500)
+   app_crc32 = 0x9F4197AC
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGnssNode.bin          50e47184bc780f9b2e8c8e92f975992baeb6e2f1e942cb4e1d83a43f4961a02d
+   CanGnssNode.elf          bebbb2a58fa81c843c42fddcdc5e85b5d86562bfea1b899e8a1841e2921e411c
+
+-------------------------------------------------------------------------------
+ ZAKRES
+-------------------------------------------------------------------------------
+ Etap E2 jak app-v0.3-build5, z trybem "sam na magistrali" (ADR 0013
+ CanBusCommon, common 86880b8): przy braku ACK w stanie error-passive
+ wezel porzuca zaleglosci (TX_DROPPED), wstrzymuje telemetrie (SEQ rosnie),
+ nadaje HEARTBEAT jako sonde co HEARTBEAT_PERIOD - 200 ms (sonda bez ACK
+ przerywana po 3 ms); po ramce potwierdzonej albo odebranej wraca i od razu
+ nadaje HEARTBEAT. Protokol, base_hash i uklad parametrow bez zmian
+ wzgledem build 5; konfiguracja i kalibracja w NVM zostaja.
+ CAPABILITIES 0x004237FF. Walidator ekosystemu: 94/94. Opis:
+ docs/APLIKACJA.md par. 11; odbior: par. 7 (canconf 1.3.0 full: 0 FAIL).
+ Build 5 nie byl wgrywany. Bootloader bez zmian (BS1 6 / BS2 1,
+ common 6f5bf52; ADR 0013 go nie obejmuje).
+
+ Obraz wycofania: releases/app-v0.0-build1
+   (app_len = 30696, app_crc32 = 0xAFCF71F7).
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------

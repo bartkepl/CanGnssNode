@@ -179,7 +179,7 @@ przy `TXOK = 1` już w obrazie E1.
 |---|---|
 | E0 | zakończony |
 | E1 | w toku |
-| E2 | build 6 (build 5 + ADR 0013 CanBusCommon) zbudowany do `canconf`; build 5 wydany, nie wgrany; odbiór na sprzęcie niewykonany |
+| E2 | build 6 (build 5 + ADR 0013 CanBusCommon) wydany do `canconf`; odbiór na sprzęcie niewykonany |
 
 **E1.** Wyniki są w [pomiary/E1.md](pomiary/E1.md).
 
@@ -217,7 +217,8 @@ Build 6: build 5 z trybem „sam na magistrali” (ADR 0013 CanBusCommon,
 `common` 86880b8), wymaganym od aplikacji każdego węzła w najbliższym
 wydaniu. Kompilacja Release 0 błędów, 0 ostrzeżeń, 46 248 B kodu.
 Walidator 94/94, testy parsera 204/204. Protokół bez zmian względem
-build 5.
+build 5. Wydany jako `releases/app-v0.3-build6` (`app_len` 46 336,
+`app_crc32` 0x9F4197AC).
 
 Build 4 jest wydany jako `releases/app-v0.2-build4` (`app_len` 38 960,
 `app_crc32` 0xEB412535). Walidator 94/94 razem z kopiami C# w CanSensorHub
