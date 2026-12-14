@@ -179,7 +179,7 @@ przy `TXOK = 1` już w obrazie E1.
 |---|---|
 | E0 | zakończony |
 | E1 | w toku |
-| E2 | build 4 wydany; build 5 (diagnostyka GNSS) w kodzie, niewydany; odbiór na sprzęcie niewykonany |
+| E2 | build 5 (diagnostyka GNSS) wydany; odbiór na sprzęcie niewykonany |
 
 **E1.** Wyniki są w [pomiary/E1.md](pomiary/E1.md).
 
@@ -210,7 +210,8 @@ a diagnostykę i konfigurację odbiornika GNSS
 Build 5: kompilacja Release 0 błędów, 0 ostrzeżeń, 45 656 B kodu, 7,3 KB
 RAM. Pliki nowe i zmienione bez ostrzeżeń także przy `-Wextra -Wconversion
 -Wshadow`. Testy parsera NMEA na PC: 204/204. Walidator ekosystemu: 94/94.
-Obraz nie jest jeszcze wydany.
+Wydany jako `releases/app-v0.3-build5` (`app_len` 45 736, `app_crc32`
+0xFD477C00); na sprzęt nie wgrany.
 
 Build 4 jest wydany jako `releases/app-v0.2-build4` (`app_len` 38 960,
 `app_crc32` 0xEB412535). Walidator 94/94 razem z kopiami C# w CanSensorHub

@@ -1,0 +1,45 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.3
+ Build revision  : 5
+ Commit zrodla   : 231b1b3   (common: 5bae98f, base_hash 3a7233327025a3c7)
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 45736      (0xB2A8)
+   app_crc32 = 0xFD477C00
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGnssNode.bin          359bf54723b4f2d24e66879a285b4146fba954d2c917a22388ba32e403fc2d65
+   CanGnssNode.elf          c68cfbdbebd6c46f92112ec8f1582a8f1960c010fae1101fa452cdd2ed4a9de4
+
+-------------------------------------------------------------------------------
+ ZAKRES
+-------------------------------------------------------------------------------
+ Etap E2 jak app-v0.2-build4, rozszerzony o diagnostyke i konfiguracje
+ odbiornika GNSS (ADR 0008): komendy wlasne GET_GNSS_DIAG 0x86 (48 B),
+ GET_SATS 0x87 (rekord 6 B na segment), GET_GNSS_INFO 0x88 (40 B);
+ parametry NAV_MODE 0x1A, AIC 0x1B, STATIC_NAV 0x1C, PPS_MODE 0x1D,
+ ELEV_MASK 0x1E, BAUD 0x1F (domyslnie 38400); GNSS_CONSTELLATIONS 0x12
+ przedefiniowany (GPS/GLO/GAL/BDS/QZSS, domyslnie 23). Automat
+ konfiguracji modulu (wykrycie predkosci, PMTK251, lista PMTK/PQ z
+ potwierdzeniami), waznosc fixu wg MIN_SATS/MAX_HDOP, statystyki PPS
+ (odchylka zegara MCU, jitter), TTFF, utraty fixu, obciazenie lacza.
+ CAPABILITIES 0x004237FF (bez zmian). Telemetria i warstwa wspolna bez zmian.
+ Nowe parametry dostaja wartosci domyslne przy pierwszym starcie po
+ build 4. Walidator ekosystemu: 94/94. Opis: docs/APLIKACJA.md par. 4.8;
+ odbior: par. 7 (z krokiem 6 - diagnostyka GNSS). Pozycje PMTK285 i
+ PQJAM moga byc na L76-L nieobslugiwane (CFG_UNSUP) - do potwierdzenia.
+ Bootloader bez zmian (BS1 6 / BS2 1, common 6f5bf52).
+
+ Obraz wycofania: releases/app-v0.0-build1
+   (app_len = 30696, app_crc32 = 0xAFCF71F7).
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
