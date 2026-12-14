@@ -20,10 +20,10 @@ COMMON_BASE_HASH = "3a7233327025a3c7"
 DEVICE_TYPE = 0x0003
 DEVICE_NAME = "CanGnssNode"
 FW_VERSION_MAJOR = 0
-FW_VERSION_MINOR = 2
+FW_VERSION_MINOR = 3
 HW_VERSION_MAJOR = 1
 HW_VERSION_MINOR = 0
-BUILD_REVISION = 4
+BUILD_REVISION = 5
 CAPABILITIES = 0x005237FF
 CAN_BITRATE = 500000
 CAN_ID_BITS = 29
@@ -139,6 +139,9 @@ class ReqOp(enum.IntEnum):
     GET_GNSS_TIME = 0x81
     GET_SKY = 0x82
     GNSS_RESTART = 0x83
+    GET_GNSS_DIAG = 0x86
+    GET_SATS = 0x87
+    GET_GNSS_INFO = 0x88
     MAG_CAL = 0x84
 
 class Status(enum.IntEnum):
@@ -583,13 +586,19 @@ PARAMS: list[ParamDesc] = [
     ParamDesc(0x0D, 'CAL_DATE', 'u32', 'rw', 'nv', 0, 4294967295, 0, 's', True, 'Czas UNIX ostatniej kalibracji torow. Wpisywany przez wezel przy CAL_POINT B z RTC; 0, gdy zegar nie byl ustawiany od startu (SET_TIME ani przyjete SET_TIME_SYNC). Recznie przy CAL_LOCK = 0.'),
     ParamDesc(0x10, 'EN_GNSS', 'u8', 'rw', 'nv', 0, 1, 1, '-', False, 'Aktywacja odbiornika GNSS. 0 = modul w trybie Standby (PMTK161).'),
     ParamDesc(0x11, 'EN_IMU', 'u8', 'rw', 'nv', 0, 1, 1, '-', False, 'Aktywacja czujnika FXOS8700CQ i wielkosci orientacji.'),
-    ParamDesc(0x12, 'GNSS_CONSTELLATIONS', 'u8', 'rw', 'nv', 1, 15, 7, 'mask', False, 'Konstelacje (PMTK353): bit0 GPS, bit1 GLONASS, bit2 Galileo, bit3 QZSS.'),
+    ParamDesc(0x12, 'GNSS_CONSTELLATIONS', 'u8', 'rw', 'nv', 1, 31, 23, 'mask', False, 'Konstelacje (PMTK353, PMTK352): bit0 GPS, bit1 GLONASS, bit2 Galileo, bit3 BDS, bit4 QZSS. BDS wyklucza GLONASS i Galileo (ERR_OUT_OF_RANGE); co najmniej jeden z bitow 0-3. Domyslnie GPS + GLONASS + Galileo + QZSS.'),
     ParamDesc(0x13, 'GNSS_SBAS', 'u8', 'rw', 'nv', 0, 1, 1, '0/1', False, 'Korekcje SBAS (EGNOS/WAAS/MSAS/GAGAN).'),
     ParamDesc(0x14, 'GNSS_POWER_POLICY', 'u8', 'rw', 'nv', 0, 3, 0, '-', False, 'Tryb pracy L76-L: 0 = automatycznie wg stanu ruchu (ADR 0003), 1 = stale wlaczony, 2 = okresowy (PMTK225), 3 = AlwaysLocate.'),
     ParamDesc(0x15, 'GNSS_MIN_SATS', 'u8', 'rw', 'nv', 3, 12, 4, '-', False, 'Minimalna liczba satelitow dla rozwiazania waznego (VALID).'),
     ParamDesc(0x16, 'GNSS_MAX_HDOP', 'u16', 'rw', 'nv', 100, 5000, 500, '0.01', False, 'Maksymalne HDOP dla rozwiazania waznego (VALID); 500 = 5.0.'),
     ParamDesc(0x17, 'STATIC_AVERAGING', 'u8', 'rw', 'nv', 0, 1, 1, '0/1', False, 'Usrednianie pozycji w stanie STATIC.'),
     ParamDesc(0x18, 'STATIC_AVG_WINDOW_S', 'u16', 'rw', 'nv', 10, 3600, 300, 's', False, 'Okno usredniania pozycji w spoczynku.'),
+    ParamDesc(0x1A, 'GNSS_NAV_MODE', 'u8', 'rw', 'nv', 0, 4, 0, '-', False, 'Tryb nawigacji L76-L (PMTK886): 0 normalny, 1 fitness, 2 lotniczy, 3 balon (do 80 km), 4 stacjonarny.'),
+    ParamDesc(0x1B, 'GNSS_AIC', 'u8', 'rw', 'nv', 0, 1, 0, '0/1', False, 'Aktywne tlumienie zaklocen waskopasmowych (PMTK286).'),
+    ParamDesc(0x1C, 'GNSS_STATIC_NAV', 'u16', 'rw', 'nv', 0, 200, 0, 'cm/s', False, 'Prog nawigacji statycznej odbiornika (PMTK386): ponizej progu modul zamraza pozycje i zeruje predkosc. 0 = wylaczone (usrednianie w spoczynku prowadzi wezel).'),
+    ParamDesc(0x1D, 'GNSS_PPS_MODE', 'u8', 'rw', 'nv', 0, 4, 2, '-', False, 'Wyjscie PPS (PMTK285, impuls 100 ms): 0 wylaczone, 1 po pierwszym rozwiazaniu, 2 tylko przy rozwiazaniu 3D, 3 przy 2D/3D, 4 zawsze. Wymaga GNSS_BAUD >= 19200 bit/s; przy 9600 nie jest wysylane.'),
+    ParamDesc(0x1E, 'GNSS_ELEV_MASK', 'u8', 'rw', 'nv', 0, 90, 5, 'deg', False, 'Maska elewacji satelitow (PMTK311); producent zaleca do 10 deg.'),
+    ParamDesc(0x1F, 'GNSS_BAUD', 'u8', 'rw', 'nv', 0, 4, 2, '-', False, 'Predkosc lacza NMEA (PMTK251): 0 = 9600, 1 = 19200, 2 = 38400, 3 = 57600, 4 = 115200 bit/s. Wezel sam odnajduje biezaca predkosc modulu i przestawia ja na zadana.'),
     ParamDesc(0x19, 'PRECISE_SYNC_PERIOD', 'u16', 'rw', 'nv', 0, 60000, 1000, 'ms', False, 'Okres pary TIME_SYNC / TIME_FOLLOW_UP (poziom 2, provisional). 0 = poziom 2 wylaczony. Nadawane wylacznie przy jakosci PPS.'),
     ParamDesc(0x20, 'IMU_SHOCK_MG', 'u16', 'rw', 'nv', 500, 7900, 2500, 'mg', False, 'Prog zdarzenia SHOCK (zakres FXOS +-8 g).'),
     ParamDesc(0x21, 'IMU_TILT_LIMIT', 'u16', 'rw', 'nv', 100, 9000, 3000, '0.01 deg', False, 'Prog zdarzenia TILT_ALARM (pochylenie lub przechylenie).'),

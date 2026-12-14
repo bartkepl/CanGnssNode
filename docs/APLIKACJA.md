@@ -5,7 +5,7 @@ startu, protokół widoczny na magistrali, rozmieszczenie pamięci i mechanizmy
 niezawodności. Decyzje uzasadniają ADR-y w [adr/](adr/), a kolejność etapów
 określa [PLAN.md](PLAN.md) §7.
 
-**Stan:** etap E2, obraz `app-v0.2` build 4. Protokół: CanBusCommon profil 2,
+**Stan:** etap E2, obraz `app-v0.3` build 5. Protokół: CanBusCommon profil 2,
 rewizja 2.2, `DEVICE_TYPE` 0x0003, adres domyślny 0x20.
 
 ## 1. Budowa
@@ -35,7 +35,9 @@ są właściwe dla tego węzła, a `wsc_app` jest jego warstwą aplikacji.
 | `node_cal` | porty `wsc_cal`: okno toru, czas RTC, przeładowanie korekcji | własny ([ADR 0007](adr/0007-migracja-rewizja-2-2.md)) |
 | `node_sensors` | stan czujników, kanały telemetrii, odczyty `READ_SENSOR` | własny |
 | `node_adc` | napięcie i prąd zasilania z kalibracją i oknem kalibracyjnym, VDDA, temperatura MCU | własny ([ADR 0006](adr/0006-kalibracja-torow-mcu.md)) |
-| `gnss_port`, `gnss_nmea` | NMEA po USART2 (DMA), PPS na TIM2_CH2, PMTK | własny |
+| `gnss_port`, `gnss_nmea` | NMEA po USART2 (DMA), PPS na TIM2_CH2, PMTK; statystyka PPS, opóźnienie RMC, zajętość łącza, ważność rozwiązania | własny |
+| `gnss_cfg` | szukanie prędkości łącza, PMTK251, konfiguracja L76-L z parametrów węzła | własny ([ADR 0008](adr/0008-diagnostyka-i-konfiguracja-gnss.md)) |
+| `gnss_diag` | ładunki `GET_GNSS_DIAG`, `GET_SATS`, `GET_GNSS_INFO` | własny ([ADR 0008](adr/0008-diagnostyka-i-konfiguracja-gnss.md)) |
 | `protocol_gen` | tablice i stałe z `device.yaml` | generowany (`common/protocol/generate.py`) |
 
 ## 2. Start
@@ -65,7 +67,8 @@ CubeMX:
    bypass i autotrim MSI (MSIPLL).
 6. Sonda FXOS8700CQ: zasilenie, `WHO_AM_I`, wyłączenie. Do etapu E5 IMU
    pozostaje bez zasilania.
-7. Start ADC, portów kalibracji, portu GNSS, odbiorcy osi czasu i CAN
+7. Start ADC, portów kalibracji, portu GNSS z progami ważności rozwiązania,
+   automatu łącza i konfiguracji GNSS (§4.8), odbiorcy osi czasu i CAN
    z filtrami na własny adres i 0xFF.
 8. Zdarzenie `BOOT`, a po nim `SENSOR_FAULT` dla czujnika zadeklarowanego,
    który nie odpowiada.
@@ -79,7 +82,7 @@ Każda iteracja `wsc_app_run()` wykonuje kolejno:
 - odświeżenie watchdoga;
 - kontrolę i odzysk CAN;
 - obsługę żądań;
-- `gnss_port_poll`, `node_sensors_run`, `wsc_timesync_run`;
+- `gnss_port_poll`, `gnss_cfg_run`, `node_sensors_run`, `wsc_timesync_run`;
 - odświeżenie statusu co 200 ms;
 - nadawanie;
 - planistę zadań.
@@ -149,7 +152,10 @@ Pełny zestaw docelowy z `device.yaml` to 0x005237FF.
 | 0x80 | `READ_FIX` | `STREAM` 32 B; bez epoki → `ERR_NOT_READY` |
 | 0x81 | `GET_GNSS_TIME` | 7 B: UNIX, ms, jakość |
 | 0x82 | `GET_SKY` | `STREAM` 8 B |
-| 0x83 | `GNSS_RESTART` | bajt 0xC5, typ 1–4 (PMTK101–104) |
+| 0x83 | `GNSS_RESTART` | bajt 0xC5, typ 1–4 (PMTK101–104); TTFF od nowa, konfiguracja wysyłana ponownie |
+| 0x86 | `GET_GNSS_DIAG` | `STREAM` 48 B (§4.8) |
+| 0x87 | `GET_SATS` | `STREAM`, rekord 6 B na segment; bez stanu nieba → `ERR_NOT_READY` (§4.8) |
+| 0x88 | `GET_GNSS_INFO` | `STREAM` 40 B (§4.8) |
 | pozostałe | — | `ERR_UNKNOWN_CMD`, w tym `MAG_CAL` (E5), dawny `CAL_POINT` 0x85, opcode'y wycofane 0x0E–0x11 i zakres bootloadera 0x70–0x7F |
 
 `WRITE_PARAM` (0x05) odrzuca zapis w tej kolejności:
@@ -157,7 +163,8 @@ Pełny zestaw docelowy z `device.yaml` to 0x005237FF.
 - `ERR_BAD_PARAM` — parametr nieodsłonięty albo za krótki ładunek;
 - `ERR_READONLY` — parametr tylko do odczytu albo parametr kalibracyjny
   przy `CAL_LOCK` = 1;
-- `ERR_OUT_OF_RANGE` — wartość spoza min–max.
+- `ERR_OUT_OF_RANGE` — wartość spoza min–max albo niedozwolona maska
+  `GNSS_CONSTELLATIONS` (BDS razem z GLONASS lub Galileo, sam QZSS).
 
 Po udanym zapisie węzeł:
 
@@ -171,7 +178,7 @@ pełne 7 B.
 
 ### 4.3 Parametry
 
-Wartości wszystkich 34 parametrów z `device.yaml` są w NVM. Na magistrali
+Wartości wszystkich 40 parametrów z `device.yaml` są w NVM. Na magistrali
 odsłonięte są te, których funkcja jest częścią obrazu
 ([ADR 0005](adr/0005-baza-aplikacji-mpswp.md) pkt 4):
 
@@ -187,12 +194,24 @@ odsłonięte są te, których funkcja jest częścią obrazu
 | 0x0D | `CAL_DATE` | czas UNIX ostatniej kalibracji; wpisuje go `CAL_POINT` |
 | 0x34–0x35 | `CAL_VIN_C0`, `CAL_VIN_C1` | `V = c1 · V_nom + c0` w kanale `SUPPLY_VOLTAGE` |
 | 0x36–0x37 | `CAL_ISENS_C0`, `CAL_ISENS_C1` | `I = c1 · I_nom + c0` w kanale `SUPPLY_CURRENT` |
+| 0x12 | `GNSS_CONSTELLATIONS` | PMTK353 i PMTK352; bity GPS, GLONASS, Galileo, BDS, QZSS; domyślnie 0x17 |
+| 0x13 | `GNSS_SBAS` | PMTK313 |
+| 0x15 | `GNSS_MIN_SATS` | próg ważności rozwiązania (pozycja, `READ_FIX` `VALID`) |
+| 0x16 | `GNSS_MAX_HDOP` | próg ważności rozwiązania |
+| 0x1A | `GNSS_NAV_MODE` | PMTK886: normalny, fitness, lotniczy, balon, stacjonarny |
+| 0x1B | `GNSS_AIC` | PMTK286 |
+| 0x1C | `GNSS_STATIC_NAV` | PMTK386, cm/s; domyślnie 0 (wyłączony) |
+| 0x1D | `GNSS_PPS_MODE` | PMTK285, impuls 100 ms; domyślnie 2 (tylko 3D) |
+| 0x1E | `GNSS_ELEV_MASK` | PMTK311; domyślnie 5° |
+| 0x1F | `GNSS_BAUD` | PMTK251; domyślnie 2 (38 400 bit/s) |
+
+Zmiana parametru GNSS wysyła konfigurację do modułu ponownie (§4.8).
 
 Parametry odsłaniane w kolejnych etapach:
 
 | Etap | Parametry |
 |---|---|
-| E3 | 0x10, 0x12–0x18: GNSS i uśrednianie |
+| E3 | 0x10, 0x14, 0x17, 0x18: aktywacja odbiornika, polityka trybów, uśrednianie |
 | E4 | 0x0B, 0x0C, 0x19: wzorzec czasu |
 | E5 | 0x11, 0x20–0x25, 0x30–0x33: IMU, kompas, orientacja montażu |
 
@@ -211,7 +230,7 @@ Ramka 8 B:
 
 | Kanał | Wielkość | Jednostka | Uwagi |
 |---|---|---|---|
-| 0x50–0x51 | `LATITUDE`, `LONGITUDE` | 1e-7° | `VALID` przy ważnej pozycji z migawki młodszej niż 3 s |
+| 0x50–0x51 | `LATITUDE`, `LONGITUDE` | 1e-7° | `VALID` przy migawce młodszej niż 3 s, spełniającej `GNSS_MIN_SATS` i `GNSS_MAX_HDOP` (także `ALTITUDE`, `SPEED`, `COURSE`) |
 | 0x52 | `ALTITUDE` | 0,01 m | wysokość nad elipsoidą WGS84 ([ADR 0001](adr/0001-spojna-migawka-pozycji.md)) |
 | 0x53–0x54 | `SPEED`, `COURSE` | 0,01 m/s, 0,01° | |
 | 0x55 | `SATELLITES` | — | `VALID`, gdy płyną świeże epoki, także bez fixu |
@@ -266,7 +285,7 @@ Stany czujników w `LIST_SENSORS` i w bitmapach:
 
 | Czujnik | Stan |
 |---|---|
-| GNSS | obecny, gdy płyną poprawne linie NMEA; po 3 s bez nich awaria |
+| GNSS | obecny, gdy płyną poprawne linie NMEA; po 5 s bez nich awaria (okres obejmuje szukanie prędkości łącza) |
 | FXOS8700CQ | obecny albo w awarii według sondy przy starcie |
 | ORIENTATION | nieobecny (E5) |
 | SUPPLY_MON, MCU | obecne po pierwszym pomiarze |
@@ -370,6 +389,60 @@ Kalibracja ginie przy aktualizacji zmieniającej liczbę parametrów i po
 `LOAD_DEFAULTS`. Współczynniki przywraca się wtedy z protokołu
 (`WRITE_PARAM` 0x34–0x37 i 0x0D przy `CAL_LOCK` = 0) albo kalibruje od nowa.
 
+### 4.8 Diagnostyka i konfiguracja odbiornika GNSS
+
+Decyzję opisuje [ADR 0008](adr/0008-diagnostyka-i-konfiguracja-gnss.md),
+układy ładunków — `device.yaml` (komendy 0x86–0x88).
+
+**Łącze.** Automat `gnss_cfg` szuka prędkości, z jaką nadaje L76-L, po
+1,2 s na prędkość. Kolejność: zadana `GNSS_BAUD`, 9600, pozostałe.
+Moduł znaleziony przy innej prędkości dostaje PMTK251 i węzeł przechodzi
+na prędkość zadaną. Po trzech nieudanych próbach zostaje przy znalezionej,
+a bit 0 maski `CFG_FAILED` jest ustawiony. Utrata linii na 3 s, na
+przykład po pełnym zimnym starcie, który przywraca w module 9600, wraca
+do szukania.
+
+**Konfiguracja** idzie po ustaleniu łącza, po każdej zmianie parametru
+GNSS, po komunikacie startu modułu (PMTK010,001) i po `GNSS_RESTART`.
+Każda komenda czeka na potwierdzenie do 1 s, najwyżej trzy próby:
+
+| Bit | Komenda | Treść |
+|---|---|---|
+| 0 | PMTK251 | prędkość łącza |
+| 1 | PMTK314 | zdania RMC, GGA, GSA, GSV, GBS; bez VTG i GLL |
+| 2 | PMTK353 | GPS, GLONASS, Galileo, BDS |
+| 3 | PMTK352 | QZSS |
+| 4 | PMTK313 | SBAS |
+| 5 | PMTK886 | tryb nawigacji |
+| 6 | PMTK286 | AIC |
+| 7 | PMTK386 | próg nawigacji statycznej |
+| 8 | PMTK285 | tryb PPS, impuls 100 ms; pomijane przy 9600 bit/s |
+| 9 | PMTK311 | maska elewacji |
+| 10 | PQJAM | wykrywanie zakłóceń, bez zapisu w module |
+| 11 | PMTK869 | zapytanie o stan EASY |
+| 12 | PMTK605 | zapytanie o wersję (PMTK705) |
+
+`GET_GNSS_INFO` podaje prędkość, stan automatu, maski pozycji
+potwierdzonych, nieobsługiwanych i nieudanych oraz wersję modułu.
+
+**`GET_GNSS_DIAG`** zbiera wskaźniki pracy odbiornika:
+
+| Grupa | Wskaźniki | Jak czytać (progi orientacyjne) |
+|---|---|---|
+| niebo | satelity użyte / widoczne / śledzone, użyte w podziale na systemy, C/N0 max / średnie / 4 najsilniejszych | `CN0_TOP4` ≥ 40 dB-Hz przy otwartym niebie świadczy o dobrej antenie; wyraźnie niższe — antena, kabel albo zasłonięcie |
+| geometria | PDOP, HDOP, VDOP | HDOP < 1,5 dobra, > 5 słaba |
+| dokładność | błąd poziomy i pionowy z GBS | szacunek modułu (oczekiwany błąd), nie pomiar |
+| dostępność | TTFF, utraty, odsetek epok z ważnym rozwiązaniem | w spoczynku przy otwartym niebie odsetek bliski 100 % |
+| PPS | odchyłka zegara MCU [0,1 ppm], rozrzut okresu, zgubione impulsy, opóźnienie RMC | odchyłka rozstrzyga hipotezę MSIPLL (−576 ppm); opóźnienie RMC < 1000 ms potwierdza, że zdanie opisuje poprzednie zbocze (ADR 0002) |
+| łącze | prędkość, zajętość, błędy NMEA i UART, komendy nieudane, restarty modułu | zajętość > 80 % — podnieść `GNSS_BAUD`; błędy rosnące w czasie — zakłócenia linii UART |
+| moduł | stan zakłóceń (PMTKSPF), EASY | 255 = moduł nie podał |
+
+Liczniki zeruje `CLEAR_COUNTERS`, poza TTFF.
+
+**`GET_SATS`** podaje każdego satelitę z ostatnich serii GSV: system, PRN,
+elewację, azymut, C/N0 i flagę „użyty”. Flaga pochodzi z GSA poprzedniej
+epoki. Rekordy służą hostowi do wykresu polarnego nieba.
+
 ## 5. Pamięć
 
 | Obszar | Adres | Rozmiar | Zawartość |
@@ -404,8 +477,8 @@ najbliższego udanego `SAVE_CONFIG`
 rekordu się nie zgadza i rekord jest zakładany od nowa.
 
 Bootloader po każdym resecie używa RAM 0x20000000–0x20000694 (`.data`,
-`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x20000DC4
-(mapa linkera obrazu E2 build 4), więc się nie nakładają. Każde zmniejszenie
+`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x200016AC
+(mapa linkera obrazu E2 build 5), więc się nie nakładają. Każde zmniejszenie
 `.data` + `.bss` aplikacji poniżej 0x694 B wymaga ponownego sprawdzenia
 mapy.
 
@@ -429,7 +502,7 @@ badania trafia do `MANIFEST.txt` wydania.
 
 **Przebieg:**
 
-1. Obraz `releases/app-v0.2-build4` wgrany przez CanSensorHub. Pierwsza
+1. Obraz `releases/app-v0.3-build5` wgrany przez CanSensorHub. Pierwsza
    aktualizacja z działającej aplikacji przez `ENTER_BOOTLOADER`.
 2. `BOOT`:
    - `POST_MASK` = 0;
@@ -440,7 +513,16 @@ badania trafia do `MANIFEST.txt` wydania.
 4. Zapis konfiguracji: `WRITE_PARAM` `TELEMETRY_PERIOD`, `SAVE_CONFIG`,
    zanik zasilania. Wartość ma się zachować.
 5. Kalibracja torów zasilania według §4.7 i protokół w `docs/pomiary/`.
-6. Doba pracy: liczniki strat i bus-off zerowe, brak resetów.
+6. Odbiornik GNSS (§4.8), wyniki w `docs/pomiary/`:
+   - `GET_GNSS_INFO`: stan 3 (gotowe), prędkość 38 400 bit/s, maska
+     `CFG_FAILED` = 0, wersja modułu; pozycje nieobsługiwane odnotować;
+   - `GET_GNSS_DIAG` po 15 min przy otwartym niebie: `CN0_TOP4`, satelity
+     w podziale na systemy, HDOP, błąd z GBS, zajętość łącza;
+   - odchyłka zegara MCU i opóźnienie RMC (zagadnienia otwarte E1);
+   - `GET_SATS`: wykres nieba w CanSensorHub.
+7. Doba pracy: liczniki strat i bus-off zerowe, brak resetów, odsetek epok
+   z ważnym rozwiązaniem, zgubione impulsy PPS i błędy NMEA zapisane
+   w protokole.
 
 Obraz E2 nie jest wzorcem czasu. Kontrole SYN-001, SYN-002 i SYN-004
 dotyczą wzorca i nabierają znaczenia dopiero przy `TIME_SOURCE` w E4.
@@ -495,3 +577,19 @@ Przejście na rewizję 2.2 i wspólną bazę firmware
 - Liczba parametrów bez zmian (34), ale inny układ tablicy. Pierwszy start
   po build 3 z zapisaną konfiguracją przywraca wartości domyślne
   i ustawia `NVM_ERROR`.
+
+## 11. Zmiany w obrazie E2 build 5
+
+Diagnostyka i konfiguracja odbiornika GNSS
+([ADR 0008](adr/0008-diagnostyka-i-konfiguracja-gnss.md)):
+
+- Komendy `GET_GNSS_DIAG` (0x86), `GET_SATS` (0x87), `GET_GNSS_INFO` (0x88).
+- Węzeł konfiguruje L76-L i ustala prędkość łącza (domyślnie 38 400 bit/s
+  zamiast 9600).
+- Odsłonięte parametry 0x12, 0x13, 0x15, 0x16; nowe 0x1A–0x1F. Maska
+  `GNSS_CONSTELLATIONS` ma nowe znaczenie bitów (dochodzi BDS).
+- Pozycja, wysokość, prędkość, kurs i `VALID` w `READ_FIX` uwzględniają
+  progi `GNSS_MIN_SATS` i `GNSS_MAX_HDOP`.
+- Awaria czujnika GNSS po 5 s bez NMEA zamiast 3 s.
+- Liczba parametrów 34 → 40. Pierwszy start po aktualizacji przywraca
+  wartości domyślne wraz z kalibracją.

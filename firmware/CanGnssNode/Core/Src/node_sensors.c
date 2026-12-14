@@ -8,7 +8,8 @@
 #include "wsc_config.h"
 #include <string.h>
 
-#define GNSS_GRACE_MS   3000u     /* brak NMEA dluzej -> SENSOR_FAULT          */
+#define GNSS_GRACE_MS   5000u     /* brak NMEA dluzej -> SENSOR_FAULT; obejmuje
+                                     szukanie predkosci lacza (gnss_cfg, ADR 0008) */
 #define FIX_STALE_MS    3000u     /* migawka starsza = brak danych nawigacyjnych */
 
 static node_sensor_state_t s_state[MPC_SENSOR_COUNT];
@@ -110,6 +111,8 @@ bool node_sensors_channel(uint8_t qty, int32_t *value, uint8_t *flags)
     const gnss_fix_t *f = gnss_port_last_fix(&seen, &age);
     const bool fresh = seen && (age < FIX_STALE_MS) && (s_state[NS_IDX_GNSS] == NS_PRESENT);
     bool valid = false;
+    /* Pozycja i ruch: progi GNSS_MIN_SATS / GNSS_MAX_HDOP (ADR 0008). */
+    const bool posok = fresh && gnss_port_fix_valid();
 
     *flags = 0u;
     *value = 0;
@@ -125,12 +128,12 @@ bool node_sensors_channel(uint8_t qty, int32_t *value, uint8_t *flags)
         case MPC_QTY_MCU_TEMP:       *value = a->temp_cdeg;           valid = a->valid; break;
         case MPC_QTY_VDDA:           *value = (int32_t)a->vdda_mv;    valid = a->valid; break;
 
-        case MPC_QTY_LATITUDE:   *value = f->lat_e7;     valid = fresh && f->pos_valid; break;
-        case MPC_QTY_LONGITUDE:  *value = f->lon_e7;     valid = fresh && f->pos_valid; break;
+        case MPC_QTY_LATITUDE:   *value = f->lat_e7;     valid = posok; break;
+        case MPC_QTY_LONGITUDE:  *value = f->lon_e7;     valid = posok; break;
         /* ALTITUDE = wysokosc nad elipsoida WGS84 (rejestr wielkosci, ADR 0001). */
-        case MPC_QTY_ALTITUDE:   *value = f->alt_ell_cm; valid = fresh && f->alt_valid; break;
-        case MPC_QTY_SPEED:      *value = (int32_t)f->speed_cms;   valid = fresh && f->pos_valid; break;
-        case MPC_QTY_COURSE:     *value = (int32_t)f->course_cdeg; valid = fresh && f->course_valid; break;
+        case MPC_QTY_ALTITUDE:   *value = f->alt_ell_cm; valid = posok && f->alt_valid; break;
+        case MPC_QTY_SPEED:      *value = (int32_t)f->speed_cms;   valid = posok; break;
+        case MPC_QTY_COURSE:     *value = (int32_t)f->course_cdeg; valid = posok && f->course_valid; break;
         case MPC_QTY_SATELLITES: *value = (int32_t)f->sats_used;   valid = fresh; break;
         case MPC_QTY_HDOP:       *value = (int32_t)f->hdop_c;      valid = fresh && f->hdop_c > 0u; break;
         case MPC_QTY_FIX_TYPE:   *value = (int32_t)f->fix_type;    valid = fresh; break;

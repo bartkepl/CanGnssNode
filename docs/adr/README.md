@@ -15,6 +15,7 @@ warianty, Decyzja, Konsekwencje.
 | [0005](0005-baza-aplikacji-mpswp.md) | Baza aplikacji według MPSWP | przyjęta |
 | [0006](0006-kalibracja-torow-mcu.md) | Kalibracja torów pomiarowych MCU | przyjęta; numery komendy i parametru zmienione przez 0007 |
 | [0007](0007-migracja-rewizja-2-2.md) | Przejście na rewizję 2.2 i wspólną bazę firmware | przyjęta |
+| [0008](0008-diagnostyka-i-konfiguracja-gnss.md) | Diagnostyka i konfiguracja odbiornika GNSS | przyjęta; obsługa PMTK285, PQJAM i System ID w GSA do potwierdzenia na module |
 
 Decyzje warstwy wspólnej, z których węzeł korzysta wprost:
 - ADR 0006 CanBusCommon — bootloader wyłącznie CAN;

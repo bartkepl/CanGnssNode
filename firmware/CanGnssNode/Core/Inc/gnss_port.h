@@ -54,6 +54,47 @@ uint8_t gnss_port_time_now(uint32_t *unix_s, uint16_t *ms);
 /** Zdanie PMTK (cialo bez '$' i sumy), nadawane przez DMA. true = przyjete. */
 bool gnss_port_send_pmtk(const char *body);
 
+/* ---- Diagnostyka i lacze (ADR 0008) ------------------------------------- */
+
+/** Parser (stan nieba, liczniki, odpowiedzi modulu) — tylko z petli glownej. */
+gnss_nmea_t *gnss_port_nmea(void);
+
+/** Nadawanie wolne (mozna wyslac komende albo zmienic predkosc). */
+bool gnss_port_tx_idle(void);
+
+/** Zmiana predkosci USART2; odbior DMA uruchamiany od nowa. */
+void gnss_port_set_baud(uint32_t baud);
+uint32_t gnss_port_baud(void);
+
+/** Progi waznosci rozwiazania (GNSS_MIN_SATS, GNSS_MAX_HDOP x100). */
+void gnss_port_set_validity(uint8_t min_sats, uint16_t max_hdop_c);
+
+/** Ostatnia migawka swieza (< 3 s) i spelnia progi waznosci. */
+bool gnss_port_fix_valid(void);
+
+/** Nowy rozruch odbiornika (GNSS_RESTART): TTFF liczony od teraz. */
+void gnss_port_restart_acq(void);
+
+/** Odchylka zegara MCU wzgledem PPS [0.1 ppm] i rozrzut okresu [takty];
+ *  false, gdy okno PPS za krotkie albo impulsy ustaly. */
+bool gnss_port_pps_stats(int16_t *ppm_x10, uint16_t *jitter);
+
+typedef struct {
+    uint16_t ttff_s;          /**< 0xFFFF = jeszcze brak                     */
+    uint32_t fix_losses;
+    uint32_t epochs, epochs_valid;
+    uint32_t pps_missed;
+    uint16_t rmc_delay_ms;    /**< 0xFFFF = brak                             */
+    uint8_t  link_load_pct;
+    uint32_t uart_err;
+    bool     pps_ok;
+} gnss_port_diag_t;
+
+void gnss_port_diag(gnss_port_diag_t *d);
+
+/** Zeruje liczniki diagnostyczne (CLEAR_COUNTERS); TTFF bez zmian. */
+void gnss_port_clear_counters(void);
+
 #ifdef __cplusplus
 }
 #endif

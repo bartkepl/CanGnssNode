@@ -82,10 +82,10 @@ outputs:
 #   hw_version_*            TYLKO recznie, przy fizycznej zmianie plytki
 info:
   fw_version_major: 0
-  fw_version_minor: 2
+  fw_version_minor: 3
   hw_version_major: 1
   hw_version_minor: 0
-  build_revision: 4
+  build_revision: 5
 
 # -----------------------------------------------------------------------------
 # Czujniki — nazwy z registry/sensor_types.yaml.
@@ -159,6 +159,56 @@ device_opcodes:
       desc: "Restart odbiornika. WYMAGA dane[0]=0xC5. dane[1]: 1 = hot,
              2 = warm, 3 = cold, 4 = full cold (kasuje konfiguracje modulu).
              Cold i full cold gubia efemerydy — TTFF rosnie do minut." }
+  - { name: GET_GNSS_DIAG, value: 0x86, arg: none, response: STREAM,
+      desc: "Diagnostyka odbiornika (ADR 0008), 48 B LE:
+             [0] FLAGS u8: bit0 NMEA (linie w ostatnich 3 s), bit1 PPS (impuls
+             w ostatnich 1,5 s, okres w tolerancji), bit2 FIX_VALID (rozwiazanie
+             spelnia GNSS_MIN_SATS i GNSS_MAX_HDOP), bit3 CFG_DONE (konfiguracja
+             wyslana i potwierdzona), bit4 CFG_ERR (komenda odrzucona albo bez
+             potwierdzenia), bit5 GBS (szacunek bledu aktualny), bit6 JAM_KNOWN,
+             bit7 VERSION_KNOWN;
+             [1] FIX_TYPE u8; [2] SATS_USED u8 (GGA); [3] SATS_IN_VIEW u8;
+             [4] SATS_TRACKED u8 (C/N0 > 0); [5] USED_GPS u8; [6] USED_GLONASS u8;
+             [7] USED_GALILEO u8; [8] USED_BDS u8; [9] USED_QZSS u8 (z GSA,
+             z opoznieniem jednej epoki);
+             [10] CN0_MAX u8 dB-Hz; [11] CN0_AVG u8 dB-Hz; [12] CN0_TOP4 u8 dB-Hz
+             (srednia czterech najsilniejszych); [13] JAM u8 (PMTKSPF: 0 brak,
+             1 ostrzezenie, 2 krytyczne; 255 nieznany);
+             [14] PDOP u16 0.01; [16] HDOP u16 0.01; [18] VDOP u16 0.01;
+             [20] ERR_H u16 0.01 m; [22] ERR_V u16 0.01 m (GBS; 65535 brak);
+             [24] TTFF_S u16 (od startu albo GNSS_RESTART; 65535 jeszcze brak);
+             [26] FIX_LOSSES u16; [28] FIX_AVAIL u16 0.01 % (epoki z waznym
+             rozwiazaniem); [30] CLOCK_PPM i16 0.1 ppm (odchylka zegara MCU
+             wzgledem PPS, okno 16 s; -32768 brak);
+             [32] PPS_JITTER u16 (rozrzut okresu w oknie, takty 250 ns);
+             [34] PPS_MISSED u16; [36] RMC_DELAY_MS u16 (od zbocza PPS do konca
+             zdania RMC; 65535 brak);
+             [38] BAUD u8 (kod jak GNSS_BAUD; 255 lacze nieustalone);
+             [39] LINK_LOAD u8 % (zajetosc lacza NMEA w ostatniej sekundzie);
+             [40] NMEA_ERR u16 (suma, format, przepelnienie); [42] UART_ERR u16;
+             [44] CMD_FAIL u16 (komendy odrzucone, nieobslugiwane albo bez
+             odpowiedzi); [46] MODULE_RESTARTS u8 (PMTK010);
+             [47] EASY u8 (bit7 wlaczone, bity 0-1 dni prognozy; 255 nieznane).
+             Liczniki zeruje CLEAR_COUNTERS (bez TTFF_S)." }
+  - { name: GET_SATS,      value: 0x87, arg: none, response: STREAM,
+      desc: "Satelity z GSV (ADR 0008), jeden rekord 6 B na segment:
+             [0] SYS u8: bity 0-3 system (1 GPS, 2 GLONASS, 3 Galileo, 4 BDS,
+             5 QZSS, 6 SBAS, 0 nieznany), bit7 USED (w rozwiazaniu wg GSA);
+             [1] PRN u8 (numeracja NMEA systemu); [2] ELEV i8 deg (-128 brak);
+             [3] AZ u16 deg (65535 brak); [5] CN0 u8 dB-Hz (0 nie sledzony).
+             Bez stanu nieba: ERR_NOT_READY." }
+  - { name: GET_GNSS_INFO, value: 0x88, arg: none, response: STREAM,
+      desc: "Lacze i konfiguracja odbiornika (ADR 0008), 40 B LE:
+             [0] BAUD u8 (kod jak GNSS_BAUD; 255 nieustalone); [1] CFG_STATE u8
+             (0 szukanie predkosci, 1 zmiana predkosci, 2 konfiguracja, 3 gotowe);
+             [2] CFG_OK u16, [4] CFG_UNSUPPORTED u16, [6] CFG_FAILED u16 — maski
+             pozycji konfiguracji: bit0 PMTK251 predkosc, bit1 PMTK314 zdania,
+             bit2 PMTK353 konstelacje, bit3 PMTK352 QZSS, bit4 PMTK313 SBAS,
+             bit5 PMTK886 tryb nawigacji, bit6 PMTK286 AIC, bit7 PMTK386 prog
+             statyczny, bit8 PMTK285 PPS, bit9 PMTK311 maska elewacji,
+             bit10 PQJAM wykrywanie zaklocen, bit11 PMTK869 zapytanie EASY,
+             bit12 PMTK605 zapytanie o wersje;
+             [8] VERSION 32 B ASCII (PMTK705 Rel_String, dopelnione zerami)." }
   - { name: MAG_CAL,       value: 0x84, arg: none, response: RESPONSE,
       desc: "Kalibracja hard-iron magnetometru. dane[0]: 1 = start zbierania,
              2 = zakonczenie i wyliczenie, 0 = przerwanie. Wynik trafia do
@@ -251,8 +301,10 @@ device_params:
       desc: "Aktywacja czujnika FXOS8700CQ i wielkosci orientacji." }
 
   # --- GNSS ---
-  - { id: 0x12, name: GNSS_CONSTELLATIONS, type: u8, access: rw, storage: nv, min: 1, max: 15, default: 7, unit: "mask",
-      desc: "Konstelacje (PMTK353): bit0 GPS, bit1 GLONASS, bit2 Galileo, bit3 QZSS." }
+  - { id: 0x12, name: GNSS_CONSTELLATIONS, type: u8, access: rw, storage: nv, min: 1, max: 31, default: 23, unit: "mask",
+      desc: "Konstelacje (PMTK353, PMTK352): bit0 GPS, bit1 GLONASS, bit2 Galileo,
+             bit3 BDS, bit4 QZSS. BDS wyklucza GLONASS i Galileo (ERR_OUT_OF_RANGE);
+             co najmniej jeden z bitow 0-3. Domyslnie GPS + GLONASS + Galileo + QZSS." }
   - { id: 0x13, name: GNSS_SBAS, type: u8, access: rw, storage: nv, min: 0, max: 1, default: 1, unit: "0/1",
       desc: "Korekcje SBAS (EGNOS/WAAS/MSAS/GAGAN)." }
   - { id: 0x14, name: GNSS_POWER_POLICY, type: u8, access: rw, storage: nv, min: 0, max: 3, default: 0, unit: "-",
@@ -266,6 +318,26 @@ device_params:
       desc: "Usrednianie pozycji w stanie STATIC." }
   - { id: 0x18, name: STATIC_AVG_WINDOW_S, type: u16, access: rw, storage: nv, min: 10, max: 3600, default: 300, unit: "s",
       desc: "Okno usredniania pozycji w spoczynku." }
+
+  - { id: 0x1A, name: GNSS_NAV_MODE, type: u8, access: rw, storage: nv, min: 0, max: 4, default: 0, unit: "-",
+      desc: "Tryb nawigacji L76-L (PMTK886): 0 normalny, 1 fitness, 2 lotniczy,
+             3 balon (do 80 km), 4 stacjonarny." }
+  - { id: 0x1B, name: GNSS_AIC, type: u8, access: rw, storage: nv, min: 0, max: 1, default: 0, unit: "0/1",
+      desc: "Aktywne tlumienie zaklocen waskopasmowych (PMTK286)." }
+  - { id: 0x1C, name: GNSS_STATIC_NAV, type: u16, access: rw, storage: nv, min: 0, max: 200, default: 0, unit: "cm/s",
+      desc: "Prog nawigacji statycznej odbiornika (PMTK386): ponizej progu modul
+             zamraza pozycje i zeruje predkosc. 0 = wylaczone (usrednianie
+             w spoczynku prowadzi wezel)." }
+  - { id: 0x1D, name: GNSS_PPS_MODE, type: u8, access: rw, storage: nv, min: 0, max: 4, default: 2, unit: "-",
+      desc: "Wyjscie PPS (PMTK285, impuls 100 ms): 0 wylaczone, 1 po pierwszym
+             rozwiazaniu, 2 tylko przy rozwiazaniu 3D, 3 przy 2D/3D, 4 zawsze.
+             Wymaga GNSS_BAUD >= 19200 bit/s; przy 9600 nie jest wysylane." }
+  - { id: 0x1E, name: GNSS_ELEV_MASK, type: u8, access: rw, storage: nv, min: 0, max: 90, default: 5, unit: "deg",
+      desc: "Maska elewacji satelitow (PMTK311); producent zaleca do 10 deg." }
+  - { id: 0x1F, name: GNSS_BAUD, type: u8, access: rw, storage: nv, min: 0, max: 4, default: 2, unit: "-",
+      desc: "Predkosc lacza NMEA (PMTK251): 0 = 9600, 1 = 19200, 2 = 38400,
+             3 = 57600, 4 = 115200 bit/s. Wezel sam odnajduje biezaca predkosc
+             modulu i przestawia ja na zadana." }
 
   # --- wzorzec czasu ---
   - { id: 0x19, name: PRECISE_SYNC_PERIOD, type: u16, access: rw, storage: nv, min: 0, max: 60000, default: 1000, unit: "ms",

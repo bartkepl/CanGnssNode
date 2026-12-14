@@ -15,7 +15,9 @@
  *   - odpowiedzi STREAM powtarzaja ARG zadania,
  *   - CAL_POINT 0x23: kalibracja torow MCU liczona w wezle (rewizja 2.2,
  *     silnik wsc_cal, porty w node_cal; metrologia ADR 0006, migracja ADR 0007),
- *   - konfiguracja z NVM sprawdzana zakresami po odczycie (ADR 0007).
+ *   - konfiguracja z NVM sprawdzana zakresami po odczycie (ADR 0007),
+ *   - diagnostyka i konfiguracja odbiornika GNSS: GET_GNSS_DIAG, GET_SATS,
+ *     GET_GNSS_INFO, parametry GNSS_* (gnss_cfg, gnss_diag; ADR 0008).
  *
  * Moduly wsc_* pochodza z common/firmware (ADR 0011 CanBusCommon), konfiguracja
  * plytki w wsc_port.h.
@@ -37,6 +39,8 @@
 #include "wsc_cal.h"
 #include "wsc_timesync.h"
 #include "gnss_port.h"
+#include "gnss_cfg.h"
+#include "gnss_diag.h"
 #include <string.h>
 
 extern ADC_HandleTypeDef  hadc1;
@@ -110,9 +114,19 @@ static bool param_exposed(uint8_t id)
         case MPC_PARAM_CAL_ISENS_C0:
         case MPC_PARAM_CAL_ISENS_C1:
         case MPC_PARAM_CAL_DATE:
+        case MPC_PARAM_GNSS_CONSTELLATIONS:     /* ADR 0008 */
+        case MPC_PARAM_GNSS_SBAS:
+        case MPC_PARAM_GNSS_MIN_SATS:
+        case MPC_PARAM_GNSS_MAX_HDOP:
+        case MPC_PARAM_GNSS_NAV_MODE:
+        case MPC_PARAM_GNSS_AIC:
+        case MPC_PARAM_GNSS_STATIC_NAV:
+        case MPC_PARAM_GNSS_PPS_MODE:
+        case MPC_PARAM_GNSS_ELEV_MASK:
+        case MPC_PARAM_GNSS_BAUD:
             return true;
         default:
-            return false;   /* E3: GNSS_*, STATIC_*, EN_GNSS; E4: TIME_*, PRECISE_*;
+            return false;   /* E3: EN_GNSS, GNSS_POWER_POLICY, STATIC_*; E4: TIME_*, PRECISE_*;
                                E5: EN_IMU, IMU_*, MAG_*, CAL_MAG_*, CAL_MOUNT_ORIENT */
     }
 }
@@ -229,6 +243,21 @@ static void apply_param(uint8_t id)
         case MPC_PARAM_CAL_ISENS_C1:
             node_adc_reload_cal();
             break;
+        case MPC_PARAM_GNSS_MIN_SATS:
+        case MPC_PARAM_GNSS_MAX_HDOP:
+            gnss_port_set_validity((uint8_t)param_i32(MPC_PARAM_GNSS_MIN_SATS, 4),
+                                   (uint16_t)param_i32(MPC_PARAM_GNSS_MAX_HDOP, 500));
+            break;
+        case MPC_PARAM_GNSS_CONSTELLATIONS:
+        case MPC_PARAM_GNSS_SBAS:
+        case MPC_PARAM_GNSS_NAV_MODE:
+        case MPC_PARAM_GNSS_AIC:
+        case MPC_PARAM_GNSS_STATIC_NAV:
+        case MPC_PARAM_GNSS_PPS_MODE:
+        case MPC_PARAM_GNSS_ELEV_MASK:
+        case MPC_PARAM_GNSS_BAUD:
+            gnss_cfg_request();              /* wyslanie konfiguracji do modulu */
+            break;
         default:
             break;   /* MEASURE_PERIOD, CAL_LOCK, CAL_DATE: czytane przy uzyciu */
     }
@@ -255,7 +284,7 @@ static bool config_in_range(void)
         (void)wsc_config_get(pd->id, &v);
         if (wsc_config_set(pd->id, v) != MPC_OK) { return false; }
     }
-    return true;
+    return gnss_cfg_constellations_ok(param_i32(MPC_PARAM_GNSS_CONSTELLATIONS, 23));
 }
 
 /* Obraz statusu: stan czujnikow i ADC podaje wezel (wsc_status, ADR 0011). */
@@ -351,6 +380,11 @@ static void cmd_write_param(const wsc_frame_t *f, uint8_t arg)
     int32_t v;
     if (!decode_param(pd, f->data, f->dlc, &v)) {
         send_response(MPC_REQ_WRITE_PARAM, arg, MPC_ERR_BAD_PARAM, NULL, 0u);
+        return;
+    }
+    /* Wykluczenia konstelacji L76-L (PMTK353): BDS bez GLONASS i Galileo. */
+    if (arg == MPC_PARAM_GNSS_CONSTELLATIONS && !gnss_cfg_constellations_ok(v)) {
+        send_response(MPC_REQ_WRITE_PARAM, arg, MPC_ERR_OUT_OF_RANGE, NULL, 0u);
         return;
     }
     const int st = wsc_config_set(arg, v);
@@ -547,7 +581,8 @@ static void cmd_read_fix(uint8_t arg)
     uint32_t us;
     uint16_t ms;
     const uint8_t q = gnss_port_time_now(&us, &ms);
-    b[31] = (uint8_t)((f->pos_valid ? 0x01u : 0u) | ((q & GNSS_Q_PPS) ? 0x04u : 0u));
+    /* VALID: rozwiazanie spelnia GNSS_MIN_SATS i GNSS_MAX_HDOP (ADR 0008). */
+    b[31] = (uint8_t)((gnss_port_fix_valid() ? 0x01u : 0u) | ((q & GNSS_Q_PPS) ? 0x04u : 0u));
     send_stream_blob(MPC_REQ_READ_FIX, arg, b, sizeof(b));
 }
 
@@ -576,6 +611,38 @@ static void cmd_gnss_restart(const wsc_frame_t *f, uint8_t arg)
     }
     const bool ok = gnss_port_send_pmtk(k_cmd[f->data[1]]);
     send_response(MPC_REQ_GNSS_RESTART, arg, ok ? MPC_OK : MPC_ERR_BUSY, NULL, 0u);
+    if (ok) {
+        gnss_port_restart_acq();       /* TTFF od restartu */
+        gnss_cfg_on_restart();         /* pelny zimny start kasuje konfiguracje */
+    }
+}
+
+/* ---- Diagnostyka GNSS (ADR 0008) ------------------------------------------ */
+static void cmd_gnss_diag(uint8_t arg)
+{
+    uint8_t b[GNSS_DIAG_LEN];
+    gnss_diag_build(b);
+    send_stream_blob(MPC_REQ_GET_GNSS_DIAG, arg, b, sizeof(b));
+}
+
+static void cmd_gnss_info(uint8_t arg)
+{
+    uint8_t b[GNSS_INFO_LEN];
+    gnss_diag_info(b);
+    send_stream_blob(MPC_REQ_GET_GNSS_INFO, arg, b, sizeof(b));
+}
+
+static void cmd_get_sats(uint8_t arg)
+{
+    static uint8_t rec[GNSS_SATS_MAX][GNSS_SAT_REC_LEN];
+    const size_t n = gnss_diag_sats(rec, GNSS_SATS_MAX);
+    if (n == 0u) {
+        send_response(MPC_REQ_GET_SATS, arg, MPC_ERR_NOT_READY, NULL, 0u);
+        return;
+    }
+    for (size_t i = 0; i < n; ++i) {      /* rekord na segment, jak READ_SENSOR */
+        send_segment(MPC_REQ_GET_SATS, arg, (uint8_t)i, (i + 1u) == n, rec[i], GNSS_SAT_REC_LEN);
+    }
 }
 
 static void cmd_get_gnss_time(uint8_t arg)
@@ -707,6 +774,8 @@ static void handle_request(const wsc_frame_t *f)
         case MPC_REQ_CLEAR_COUNTERS:
             wsc_can_clear_counters();
             s_i2c_err = 0u;
+            gnss_port_clear_counters();
+            gnss_cfg_clear_counters();
             send_response(op, arg, MPC_OK, NULL, 0u);
             break;
 
@@ -714,6 +783,9 @@ static void handle_request(const wsc_frame_t *f)
         case MPC_REQ_GET_GNSS_TIME: cmd_get_gnss_time(arg); break;
         case MPC_REQ_GET_SKY:       cmd_get_sky(arg); break;
         case MPC_REQ_GNSS_RESTART:  cmd_gnss_restart(f, arg); break;
+        case MPC_REQ_GET_GNSS_DIAG: cmd_gnss_diag(arg); break;
+        case MPC_REQ_GET_SATS:      cmd_get_sats(arg); break;
+        case MPC_REQ_GET_GNSS_INFO: cmd_gnss_info(arg); break;
         case MPC_REQ_CAL_POINT:     cmd_cal_point(f, arg); break;
 
         default:
@@ -884,6 +956,9 @@ void wsc_app_init(void)
     node_adc_init(&hadc1);
     node_cal_init();
     gnss_port_init(&huart2, &htim2);
+    gnss_port_set_validity((uint8_t)param_i32(MPC_PARAM_GNSS_MIN_SATS, 4),
+                           (uint16_t)param_i32(MPC_PARAM_GNSS_MAX_HDOP, 500));
+    gnss_cfg_init();                    /* szukanie predkosci i konfiguracja L76-L */
     wsc_timesync_init(wsc_mcp79410_set_unix);
     wsc_can_init(&hcan1, s_node);
 
@@ -915,6 +990,7 @@ void wsc_app_run(void)
     }
 
     gnss_port_poll();
+    gnss_cfg_run(now);
     node_sensors_run(now);
     wsc_timesync_run(now);
 

@@ -4,7 +4,8 @@
  *
  *  Modul nie zalezy od HAL ani od sprzetu: przyjmuje bajty odebrane z UART,
  *  sklada linie, sprawdza sume kontrolna i dekoduje zdania RMC, GGA, GSA,
- *  GSV oraz potwierdzenia PMTK001. Wszystkie przeliczenia sa calkowitoliczbowe
+ *  GSV, GBS, potwierdzenia PMTK001 i PQ oraz odpowiedzi PMTK705 (wersja),
+ *  PMTK869 (EASY) i PMTKSPF (zaklocenia) — ADR 0008. Wszystkie przeliczenia sa calkowitoliczbowe
  *  i daja wartosci w jednostkach rejestru wielkosci CanBusCommon:
  *    LAT/LON 1e-7 deg, wysokosc 0.01 m, predkosc 0.01 m/s, kurs 0.01 deg,
  *    DOP 0.01.
@@ -36,6 +37,44 @@ extern "C" {
 #define GNSS_NMEA_TALKERS      6u
 /** Po ilu epokach bez GSV dany system przestaje sie liczyc do stanu nieba. */
 #define GNSS_NMEA_SKY_STALE    10u
+/** Najwiecej satelitow zapamietanych z jednej serii GSV (jednego systemu). */
+#define GNSS_NMEA_SATS_PER_SYS 16u
+/** Najwiecej satelitow uzytych zapamietanych z GSA jednej epoki. */
+#define GNSS_NMEA_USED_MAX     48u
+/** Dlugosc bufora wersji modulu (PMTK705 Rel_String, z '\0'). */
+#define GNSS_NMEA_VERSION_MAX  32u
+/** Pseudo-numer komendy w potwierdzeniu "$PQJAM,W,OK|ERROR". */
+#define GNSS_ACK_PQJAM         1001u
+
+/** Systemy satelitarne: numeracja System ID NMEA 4.10, SBAS = 6. */
+enum {
+    GNSS_SYS_UNKNOWN = 0,
+    GNSS_SYS_GPS     = 1,
+    GNSS_SYS_GLONASS = 2,
+    GNSS_SYS_GALILEO = 3,
+    GNSS_SYS_BDS     = 4,
+    GNSS_SYS_QZSS    = 5,
+    GNSS_SYS_SBAS    = 6,
+    GNSS_SYS_COUNT   = 7,
+};
+
+#define GNSS_ELEV_NONE  (-128)
+#define GNSS_AZ_NONE    0xFFFFu
+
+/** Satelita z GSV. */
+typedef struct {
+    uint16_t az;            /**< azymut, deg; GNSS_AZ_NONE = brak           */
+    uint8_t  sys;           /**< GNSS_SYS_*                                 */
+    uint8_t  prn;           /**< numer w systemie (numeracja NMEA)          */
+    int8_t   elev;          /**< elewacja, deg; GNSS_ELEV_NONE = brak       */
+    uint8_t  cn0;           /**< C/N0, dB-Hz; 0 = nie sledzony              */
+} gnss_sat_t;
+
+/** Satelita uzyty w rozwiazaniu (GSA). */
+typedef struct {
+    uint8_t sys;
+    uint8_t prn;
+} gnss_used_t;
 
 /** Typ rozwiazania — kodowanie wielkosci FIX_TYPE (0x57). */
 enum {
@@ -80,6 +119,7 @@ typedef struct {
     uint8_t tracked;        /**< satelity sledzone (SNR > 0)                */
     uint8_t cn0_max;        /**< najwyzszy C/N0, dB-Hz                      */
     uint8_t cn0_avg;        /**< sredni C/N0 satelitow sledzonych, dB-Hz    */
+    uint8_t cn0_top4;       /**< sredni C/N0 czterech najsilniejszych       */
 } gnss_sky_t;
 
 /** Liczniki diagnostyczne strumienia. */
@@ -90,6 +130,7 @@ typedef struct {
     uint32_t err_format;    /**< brak sumy, zle pole, znak spoza ASCII      */
     uint32_t err_overflow;  /**< linia dluzsza niz GNSS_NMEA_LINE_MAX       */
     uint32_t fixes;         /**< opublikowane migawki                       */
+    uint32_t bytes;         /**< bajty podane parserowi                     */
 } gnss_nmea_counters_t;
 
 /** Akumulator GSV jednego systemu. */
@@ -104,6 +145,11 @@ typedef struct {
     uint32_t epoch;         /**< nr epoki, w ktorej seria sie zakonczyla    */
     uint8_t  c_in_view, c_tracked, c_cn0_max;
     uint16_t c_cn0_sum;
+    /* satelity: seria w budowie i ostatnia kompletna */
+    gnss_sat_t w_sat[GNSS_NMEA_SATS_PER_SYS];
+    uint8_t    w_n;
+    gnss_sat_t c_sat[GNSS_NMEA_SATS_PER_SYS];
+    uint8_t    c_n;
 } gnss_nmea_gsv_t;
 
 /** Stan parsera — przydzielany przez wywolujacego, bez alokacji. */
@@ -121,13 +167,35 @@ typedef struct {
     bool     fix_new;
     uint32_t epoch;         /**< licznik opublikowanych epok                */
 
+    uint32_t rmc_count;     /**< przyjete zdania RMC (opoznienie wzgl. PPS) */
+
     gnss_nmea_gsv_t gsv[GNSS_NMEA_TALKERS];
     gnss_sky_t sky;
 
-    uint16_t ack_cmd;       /**< ostatnie PMTK001: komenda                  */
+    /* satelity uzyte: GSA epoki w budowie i poprzedniej (kompletnej) */
+    gnss_used_t used_work[GNSS_NMEA_USED_MAX];
+    uint8_t     nused_work;
+    gnss_used_t used[GNSS_NMEA_USED_MAX];
+    uint8_t     nused;
+    bool        used_have;
+
+    /* GBS: oczekiwany blad pozycji, 0.01 m */
+    bool     gbs_have;
+    uint32_t gbs_count;
+    uint32_t gbs_lat_cm, gbs_lon_cm, gbs_alt_cm;
+
+    uint16_t ack_cmd;       /**< ostatnie PMTK001 (albo GNSS_ACK_PQ*): komenda */
     uint8_t  ack_flag;      /**< 0 bledna, 1 nieobslugiwana, 2 nieudana, 3 OK */
     bool     ack_new;
     bool     startup_seen;  /**< PMTK010 — modul wystartowal                */
+    uint32_t startup_count; /**< liczba komunikatow PMTK010,001             */
+
+    char     version[GNSS_NMEA_VERSION_MAX];   /**< PMTK705 Rel_String      */
+    bool     version_have;
+    uint8_t  easy;          /**< PMTK869: bit7 wlaczone, bity 0-1 dni       */
+    bool     easy_have;
+    uint8_t  jam;           /**< PMTKSPF: stan zaklocen                     */
+    bool     jam_have;
 
     gnss_nmea_counters_t cnt;
 } gnss_nmea_t;
@@ -145,6 +213,15 @@ bool   gnss_nmea_take_fix(gnss_nmea_t *p, gnss_fix_t *out);
 
 /** Pobiera nowe potwierdzenie PMTK001. */
 bool   gnss_nmea_take_ack(gnss_nmea_t *p, uint16_t *cmd, uint8_t *flag);
+
+/**
+ * Lista satelitow z ostatnich kompletnych serii GSV (systemy nieprzeterminowane),
+ * z flaga uzycia wg GSA. Zwraca liczbe rekordow (<= max).
+ */
+size_t gnss_nmea_sats(const gnss_nmea_t *p, gnss_sat_t *out, bool *used, size_t max);
+
+/** Liczba satelitow uzytych (GSA poprzedniej epoki) w podziale na systemy. */
+void   gnss_nmea_used_by_sys(const gnss_nmea_t *p, uint8_t out[GNSS_SYS_COUNT]);
 
 /**
  * Sklada zdanie do wyslania: "$" + body + "*HH\r\n" + '\0'.

@@ -164,6 +164,13 @@ static void epoch_enter(gnss_nmea_t *p, uint32_t tod)
         !(p->work_have & HAVE_PUB)) {
         publish(p);      /* GSA nie dotarlo: publikacja przy nastepnej epoce */
     }
+    /* Wszystkie GSA poprzedniej epoki juz dotarly: lista uzytych jest pelna. */
+    if (p->work_have & HAVE_GSA) {
+        memcpy(p->used, p->used_work, (size_t)p->nused_work * sizeof p->used[0]);
+        p->nused = p->nused_work;
+        p->used_have = true;
+    }
+    p->nused_work = 0;
     memset(&p->work, 0, sizeof p->work);
     p->work_tod_ms = tod;
     p->work_have = 0;
@@ -229,6 +236,7 @@ static bool do_rmc(gnss_nmea_t *p, char **f, unsigned n)
         w->course_cdeg = (uint16_t)cog;
     }
     p->work_have |= HAVE_RMC;
+    p->rmc_count++;
     epoch_check(p);
     return true;
 }
@@ -272,7 +280,30 @@ static bool do_gga(gnss_nmea_t *p, char **f, unsigned n)
     return true;
 }
 
-static bool do_gsa(gnss_nmea_t *p, char **f, unsigned n)
+/** System z numeru satelity bez wskazowki talkera (GP/GN, numeracja MTK). */
+static uint8_t sys_from_prn(uint32_t prn, uint32_t *local)
+{
+    *local = prn;
+    if (prn >= 1u && prn <= 32u)    return GNSS_SYS_GPS;
+    if (prn >= 33u && prn <= 64u)   return GNSS_SYS_SBAS;
+    if (prn >= 65u && prn <= 99u)   return GNSS_SYS_GLONASS;
+    if (prn >= 193u && prn <= 202u) return GNSS_SYS_QZSS;
+    if (prn >= 301u && prn <= 336u) { *local = prn - 300u; return GNSS_SYS_GALILEO; }
+    return GNSS_SYS_UNKNOWN;
+}
+
+/** System satelity z talkera zdania i numeru. */
+static uint8_t sys_from_talker(const char *addr, uint32_t prn, uint32_t *local)
+{
+    *local = prn;
+    if (addr[0] == 'G' && addr[1] == 'L') return GNSS_SYS_GLONASS;
+    if (addr[0] == 'G' && addr[1] == 'A') return GNSS_SYS_GALILEO;
+    if ((addr[0] == 'B' && addr[1] == 'D') || (addr[0] == 'G' && addr[1] == 'B')) return GNSS_SYS_BDS;
+    if ((addr[0] == 'G' && addr[1] == 'Q') || (addr[0] == 'Q' && addr[1] == 'Z')) return GNSS_SYS_QZSS;
+    return sys_from_prn(prn, local);      /* GP, GN: wg zakresu numerow */
+}
+
+static bool do_gsa(gnss_nmea_t *p, const char *addr, char **f, unsigned n)
 {
     /* $xxGSA,sel,mode,prn x12,pdop,hdop,vdop[,sysid] */
     if (n < 18u) return false;
@@ -282,9 +313,37 @@ static bool do_gsa(gnss_nmea_t *p, char **f, unsigned n)
     if (!parse_fixed(f[15], 2, &pd, &hp) || pd < 0 || pd > 65535) return false;
     if (!parse_fixed(f[16], 2, &hd, &hh) || hd < 0 || hd > 65535) return false;
     if (!parse_fixed(f[17], 2, &vd, &hv) || vd < 0 || vd > 65535) return false;
+    uint32_t sid = 0; bool has_sid = false;
+    if (n >= 19u && !parse_uint(f[18], 15u, &sid, &has_sid)) return false;
+    uint32_t prns[12]; unsigned np = 0;
+    for (unsigned i = 3u; i < 15u; i++) {
+        uint32_t v; bool has;
+        if (!parse_uint(f[i], 999u, &v, &has)) return false;
+        if (has && v > 0u) prns[np++] = v;
+    }
 
     /* GSA nie niesie czasu: nalezy do epoki, ktora juz sie zaczela. */
-    if (!(p->work_have & (HAVE_RMC | HAVE_GGA)) || (p->work_have & HAVE_GSA)) return true;
+    if (!(p->work_have & (HAVE_RMC | HAVE_GGA))) return true;
+
+    /* Satelity uzyte — ze wszystkich GSA epoki (jedno GSA na system). */
+    for (unsigned i = 0; i < np && p->nused_work < GNSS_NMEA_USED_MAX; i++) {
+        uint32_t local;
+        uint8_t sys;
+        if (has_sid && sid >= GNSS_SYS_GPS && sid <= GNSS_SYS_QZSS) {
+            sys = (uint8_t)sid;
+            local = prns[i];
+            if (sys == GNSS_SYS_GPS) sys = sys_from_prn(prns[i], &local);   /* SBAS, QZSS */
+            if (sys == GNSS_SYS_UNKNOWN) { sys = (uint8_t)sid; local = prns[i]; }
+        } else {
+            sys = sys_from_talker(addr, prns[i], &local);
+        }
+        if (local > 255u) continue;
+        p->used_work[p->nused_work].sys = sys;
+        p->used_work[p->nused_work].prn = (uint8_t)local;
+        p->nused_work++;
+    }
+
+    if (p->work_have & HAVE_GSA) return true;   /* DOP z pierwszego GSA epoki */
     gnss_fix_t *w = &p->work;
     w->gsa_mode = has_m ? (uint8_t)mode : 0u;
     if (hp) w->pdop_c = (uint16_t)pd;
@@ -320,6 +379,23 @@ static void sky_update(gnss_nmea_t *p)
     p->sky.tracked = (uint8_t)(trk > 255u ? 255u : trk);
     p->sky.cn0_max = (uint8_t)mx;
     p->sky.cn0_avg = (uint8_t)(trk ? (sum + trk / 2u) / trk : 0u);
+
+    /* Cztery najsilniejsze: miara anteny mniej zalezna od liczby satelitow
+     * nisko nad horyzontem niz srednia wszystkich. */
+    uint8_t top[4] = { 0, 0, 0, 0 };
+    for (unsigned i = 0; i < GNSS_NMEA_TALKERS; i++) {
+        const gnss_nmea_gsv_t *g = &p->gsv[i];
+        if (!g->have || (p->epoch - g->epoch) > GNSS_NMEA_SKY_STALE) continue;
+        for (unsigned k = 0; k < g->c_n; k++) {
+            uint8_t c = g->c_sat[k].cn0;
+            for (unsigned j = 0; j < 4u; j++) {
+                if (c > top[j]) { uint8_t t = top[j]; top[j] = c; c = t; }
+            }
+        }
+    }
+    unsigned nt = 0, st = 0;
+    for (unsigned j = 0; j < 4u; j++) { if (top[j]) { nt++; st += top[j]; } }
+    p->sky.cn0_top4 = (uint8_t)(nt ? (st + nt / 2u) / nt : 0u);
 }
 
 static bool do_gsv(gnss_nmea_t *p, const char *addr, char **f, unsigned n)
@@ -331,24 +407,46 @@ static bool do_gsv(gnss_nmea_t *p, const char *addr, char **f, unsigned n)
     if (!parse_uint(f[2], 9u, &num, &b) || !b || num == 0u || num > total) return false;
     if (!parse_uint(f[3], 99u, &view, &c)) return false;
 
+    /* Pola satelitow sprawdzane przed zmiana stanu serii. */
+    gnss_sat_t sat[4];
+    unsigned ns = 0;
+    for (unsigned i = 4u; i + 3u < n; i += 4u) {
+        uint32_t prn, el, az, snr; bool hp, he, ha, hs;
+        if (!parse_uint(f[i], 999u, &prn, &hp)) return false;
+        if (!parse_uint(f[i + 1u], 90u, &el, &he)) return false;
+        if (!parse_uint(f[i + 2u], 359u, &az, &ha)) return false;
+        if (!parse_uint(f[i + 3u], 99u, &snr, &hs)) return false;
+        uint32_t local;
+        const uint8_t sys = sys_from_talker(addr, prn, &local);
+        sat[ns].sys  = sys;
+        sat[ns].prn  = (uint8_t)((hp && local <= 255u) ? local : 0u);
+        sat[ns].elev = he ? (int8_t)el : (int8_t)GNSS_ELEV_NONE;
+        sat[ns].az   = ha ? (uint16_t)az : (uint16_t)GNSS_AZ_NONE;
+        sat[ns].cn0  = hs ? (uint8_t)snr : 0u;
+        ns++;
+    }
+
     gnss_nmea_gsv_t *g = &p->gsv[talker_index(addr)];
     if (num == 1u) {
         g->expect_next = 1u;
         g->total = (uint8_t)total;
         g->in_view = (uint8_t)view;
         g->tracked = 0; g->cn0_max = 0; g->cn0_sum = 0;
+        g->w_n = 0;
     }
     if (g->expect_next != num || g->total != total) {
         g->expect_next = 0;          /* seria niekompletna — porzucona */
         return true;
     }
-    for (unsigned i = 4u; i + 3u < n; i += 4u) {
-        uint32_t snr; bool has;
-        if (!parse_uint(f[i + 3u], 99u, &snr, &has)) return false;
-        if (has && snr > 0u) {
+    for (unsigned i = 0; i < ns; i++) {
+        const uint8_t snr = sat[i].cn0;
+        if (snr > 0u) {
             g->tracked++;
             g->cn0_sum = (uint16_t)(g->cn0_sum + snr);
-            if (snr > g->cn0_max) g->cn0_max = (uint8_t)snr;
+            if (snr > g->cn0_max) g->cn0_max = snr;
+        }
+        if (sat[i].prn != 0u && g->w_n < GNSS_NMEA_SATS_PER_SYS) {
+            g->w_sat[g->w_n++] = sat[i];
         }
     }
     if (num == total) {
@@ -358,11 +456,40 @@ static bool do_gsv(gnss_nmea_t *p, const char *addr, char **f, unsigned n)
         g->c_tracked = g->tracked;
         g->c_cn0_max = g->cn0_max;
         g->c_cn0_sum = g->cn0_sum;
+        memcpy(g->c_sat, g->w_sat, (size_t)g->w_n * sizeof g->c_sat[0]);
+        g->c_n = g->w_n;
         g->expect_next = 0;
         sky_update(p);
     } else {
         g->expect_next = (uint8_t)(num + 1u);
     }
+    return true;
+}
+
+static bool do_gbs(gnss_nmea_t *p, char **f, unsigned n)
+{
+    /* $xxGBS,utc,latErr,lonErr,altErr,svid,prob,bias,stddev[,sysid,signal] */
+    if (n < 5u) return false;
+    int64_t e[3]; bool h[3];
+    for (unsigned i = 0; i < 3u; i++) {
+        if (!parse_fixed(f[2u + i], 2, &e[i], &h[i]) || e[i] < 0) return false;
+        if (e[i] > 0xFFFFFFFFLL) e[i] = 0xFFFFFFFFLL;
+    }
+    p->gbs_have = h[0] && h[1] && h[2];
+    p->gbs_lat_cm = (uint32_t)e[0];
+    p->gbs_lon_cm = (uint32_t)e[1];
+    p->gbs_alt_cm = (uint32_t)e[2];
+    if (p->gbs_have) p->gbs_count++;
+    return true;
+}
+
+static bool do_pq(gnss_nmea_t *p, const char *addr, char **f, unsigned n)
+{
+    /* Potwierdzenie zapisu: $PQxxx,W,OK | $PQxxx,W,ERROR */
+    if (strcmp(addr, "PQJAM") != 0 || n < 3u || strcmp(f[1], "W") != 0) return false;
+    p->ack_cmd = GNSS_ACK_PQJAM;
+    p->ack_flag = (strcmp(f[2], "OK") == 0) ? 3u : 0u;
+    p->ack_new = true;
     return true;
 }
 
@@ -380,6 +507,35 @@ static bool do_pmtk(gnss_nmea_t *p, const char *addr, char **f, unsigned n)
     }
     if (strcmp(addr, "PMTK010") == 0) {
         p->startup_seen = true;
+        if (n >= 2u && strcmp(f[1], "001") == 0) p->startup_count++;
+        return true;
+    }
+    if (strcmp(addr, "PMTK705") == 0) {
+        if (n < 2u) return false;
+        size_t k = strlen(f[1]);
+        if (k >= GNSS_NMEA_VERSION_MAX) k = GNSS_NMEA_VERSION_MAX - 1u;
+        memset(p->version, 0, sizeof p->version);
+        memcpy(p->version, f[1], k);
+        p->version_have = true;
+        return true;
+    }
+    if (strcmp(addr, "PMTK869") == 0) {
+        /* odpowiedz na zapytanie: $PMTK869,2,<enable>,<days> */
+        uint32_t t, en, d; bool a, b, c;
+        if (n < 4u) return false;
+        if (!parse_uint(f[1], 2u, &t, &a) || !a) return false;
+        if (t != 2u) return true;
+        if (!parse_uint(f[2], 1u, &en, &b) || !b) return false;
+        if (!parse_uint(f[3], 3u, &d, &c)) return false;
+        p->easy = (uint8_t)((en ? 0x80u : 0u) | (d & 0x03u));
+        p->easy_have = true;
+        return true;
+    }
+    if (strcmp(addr, "PMTKSPF") == 0) {
+        uint32_t st; bool a;
+        if (n < 2u || !parse_uint(f[1], 9u, &st, &a) || !a) return false;
+        p->jam = (uint8_t)st;
+        p->jam_have = true;
         return true;
     }
     return false;
@@ -438,10 +594,14 @@ bool gnss_nmea_process_line(gnss_nmea_t *p, const char *line, size_t len)
     bool known = true;
     if (alen == 5u && strcmp(addr + 2, "RMC") == 0)      ok = do_rmc(p, f, n);
     else if (alen == 5u && strcmp(addr + 2, "GGA") == 0) ok = do_gga(p, f, n);
-    else if (alen == 5u && strcmp(addr + 2, "GSA") == 0) ok = do_gsa(p, f, n);
+    else if (alen == 5u && strcmp(addr + 2, "GSA") == 0) ok = do_gsa(p, addr, f, n);
+    else if (alen == 5u && strcmp(addr + 2, "GBS") == 0) ok = do_gbs(p, f, n);
     else if (alen == 5u && strcmp(addr + 2, "GSV") == 0) ok = do_gsv(p, addr, f, n);
     else if (alen == 7u && strncmp(addr, "PMTK", 4) == 0) {
         ok = do_pmtk(p, addr, f, n);
+        if (!ok) { known = false; ok = true; }
+    } else if (alen >= 3u && addr[0] == 'P' && addr[1] == 'Q') {
+        ok = do_pq(p, addr, f, n);
         if (!ok) { known = false; ok = true; }
     } else { known = false; ok = true; }
 
@@ -453,6 +613,7 @@ bool gnss_nmea_process_line(gnss_nmea_t *p, const char *line, size_t len)
 
 void gnss_nmea_feed(gnss_nmea_t *p, const uint8_t *data, size_t n)
 {
+    p->cnt.bytes += (uint32_t)n;
     for (size_t i = 0; i < n; i++) {
         uint8_t ch = data[i];
         if (ch == '$') {                 /* poczatek zdania zawsze resynchronizuje */
@@ -522,4 +683,33 @@ size_t gnss_nmea_build(char *out, size_t cap, const char *body)
     out[k++] = '\n';
     out[k] = '\0';
     return k;
+}
+
+size_t gnss_nmea_sats(const gnss_nmea_t *p, gnss_sat_t *out, bool *used, size_t max)
+{
+    size_t k = 0;
+    for (unsigned i = 0; i < GNSS_NMEA_TALKERS; i++) {
+        const gnss_nmea_gsv_t *g = &p->gsv[i];
+        if (!g->have || (p->epoch - g->epoch) > GNSS_NMEA_SKY_STALE) continue;
+        for (unsigned j = 0; j < g->c_n && k < max; j++) {
+            const gnss_sat_t *s = &g->c_sat[j];
+            bool u = false;
+            for (unsigned m = 0; m < p->nused; m++) {
+                if (p->used[m].sys == s->sys && p->used[m].prn == s->prn) { u = true; break; }
+            }
+            out[k] = *s;
+            used[k] = u;
+            k++;
+        }
+    }
+    return k;
+}
+
+void gnss_nmea_used_by_sys(const gnss_nmea_t *p, uint8_t out[GNSS_SYS_COUNT])
+{
+    memset(out, 0, GNSS_SYS_COUNT);
+    for (unsigned m = 0; m < p->nused; m++) {
+        const uint8_t s = p->used[m].sys;
+        if (s < GNSS_SYS_COUNT && out[s] < 255u) out[s]++;
+    }
 }

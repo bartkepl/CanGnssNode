@@ -209,6 +209,117 @@ static void t_pmtk(void)
     CHECK_EQ(p.cnt.lines_ignored, 1);
 }
 
+
+/* ----------------------------------------------------- diagnostyka (ADR 0008) -- */
+
+static void epoch_at(gnss_nmea_t *p, const char *hhmmss)
+{
+    char b[120];
+    snprintf(b, sizeof b, "GNRMC,%s.000,A,5213.1234,N,02100.5678,E,0.10,0.00,141226,,,A", hhmmss);
+    feed_body(p, b);
+    snprintf(b, sizeof b, "GPGGA,%s.000,5213.1234,N,02100.5678,E,1,09,0.90,110.0,M,34.0,M,,", hhmmss);
+    feed_body(p, b);
+}
+
+static void t_sats_and_used(void)
+{
+    gnss_nmea_t p;
+    gnss_sat_t s[32];
+    bool u[32];
+    uint8_t by[GNSS_SYS_COUNT];
+    gnss_nmea_init(&p);
+
+    epoch_at(&p, "100000");
+    feed_body(&p, "GNGSA,A,3,05,13,194,,,,,,,,,,1.60,0.90,1.30,1");
+    feed_body(&p, "GNGSA,A,3,70,71,,,,,,,,,,,1.60,0.90,1.30,2");
+    feed_body(&p, "GPGSV,2,1,05,05,60,045,44,13,30,120,38,194,70,200,40,40,20,190,33,1");
+    feed_body(&p, "GPGSV,2,2,05,20,05,300,,1");
+    feed_body(&p, "GLGSV,1,1,03,70,50,010,41,71,25,250,36,72,,,,1");
+    /* GSA biezacej epoki jeszcze nie przeniesione do listy uzytych */
+    CHECK(!p.used_have);
+    epoch_at(&p, "100001");                       /* nowa epoka: lista z poprzedniej */
+    CHECK(p.used_have);
+    CHECK_EQ(p.nused, 5);
+
+    gnss_nmea_used_by_sys(&p, by);
+    CHECK_EQ(by[GNSS_SYS_GPS], 2);
+    CHECK_EQ(by[GNSS_SYS_QZSS], 1);               /* 194 przy System ID 1 */
+    CHECK_EQ(by[GNSS_SYS_GLONASS], 2);
+
+    size_t n = gnss_nmea_sats(&p, s, u, 32);
+    CHECK_EQ(n, 8);
+    CHECK_EQ(s[0].sys, GNSS_SYS_GPS);  CHECK_EQ(s[0].prn, 5);  CHECK(u[0]);
+    CHECK_EQ(s[0].elev, 60);           CHECK_EQ(s[0].az, 45);  CHECK_EQ(s[0].cn0, 44);
+    CHECK_EQ(s[2].sys, GNSS_SYS_QZSS); CHECK(u[2]);
+    CHECK_EQ(s[3].sys, GNSS_SYS_SBAS); CHECK(!u[3]);
+    CHECK_EQ(s[4].prn, 20);            CHECK_EQ(s[4].cn0, 0);  CHECK(!u[4]);
+    CHECK_EQ(s[7].sys, GNSS_SYS_GLONASS);
+    CHECK_EQ(s[7].elev, GNSS_ELEV_NONE);
+    CHECK_EQ(s[7].az, GNSS_AZ_NONE);
+    CHECK_EQ(p.sky.cn0_top4, 41);                 /* (44+41+40+38)/4 = 40.75 */
+}
+
+static void t_gsa_legacy_numbering(void)
+{
+    gnss_nmea_t p;
+    uint8_t by[GNSS_SYS_COUNT];
+    gnss_nmea_init(&p);
+    epoch_at(&p, "100000");
+    feed_body(&p, "GNGSA,A,3,07,66,301,305,,,,,,,,,2.00,1.00,1.70");   /* bez System ID */
+    epoch_at(&p, "100001");
+    gnss_nmea_used_by_sys(&p, by);
+    CHECK_EQ(by[GNSS_SYS_GPS], 1);
+    CHECK_EQ(by[GNSS_SYS_GLONASS], 1);
+    CHECK_EQ(by[GNSS_SYS_GALILEO], 2);
+    CHECK_EQ(p.used[2].prn, 1);                   /* 301 -> E01 */
+}
+
+static void t_gbs(void)
+{
+    gnss_nmea_t p;
+    gnss_nmea_init(&p);
+    feed_body(&p, "GNGBS,092142.000,3.41,3.19,13.40,,,,,,");
+    CHECK(p.gbs_have);
+    CHECK_EQ(p.gbs_lat_cm, 341);
+    CHECK_EQ(p.gbs_lon_cm, 319);
+    CHECK_EQ(p.gbs_alt_cm, 1340);
+    feed_body(&p, "GNGBS,092143.000,,,,,,,,,");    /* brak szacunku */
+    CHECK(!p.gbs_have);
+    CHECK_EQ(p.gbs_count, 1);
+    feed_body(&p, "GNGBS,092144.000,-1.0,3.19,13.40,,,,,,");   /* NEG: ujemny blad */
+    CHECK_EQ(p.cnt.err_format, 1);
+}
+
+static void t_module_info(void)
+{
+    gnss_nmea_t p;
+    uint16_t cmd; uint8_t flag;
+    gnss_nmea_init(&p);
+    feed_body(&p, "PMTK705,AXN_5.1.6_3331_19052100,000A,Quectel-L76L,1.0");
+    CHECK(p.version_have);
+    CHECK(strcmp(p.version, "AXN_5.1.6_3331_19052100") == 0);
+    feed_body(&p, "PMTK869,2,1,2");
+    CHECK(p.easy_have);
+    CHECK_EQ(p.easy, 0x82);
+    feed_body(&p, "PMTKSPF,1");
+    CHECK(p.jam_have);
+    CHECK_EQ(p.jam, 1);
+    feed_body(&p, "PQJAM,W,OK");
+    CHECK(gnss_nmea_take_ack(&p, &cmd, &flag));
+    CHECK_EQ(cmd, GNSS_ACK_PQJAM);
+    CHECK_EQ(flag, 3);
+    feed_body(&p, "PQJAM,W,ERROR");
+    CHECK(gnss_nmea_take_ack(&p, &cmd, &flag));
+    CHECK_EQ(flag, 0);
+    feed_body(&p, "PMTK010,001");
+    feed_body(&p, "PMTK010,002");
+    CHECK_EQ(p.startup_count, 1);
+    feed_body(&p, "PMTK001,353,3,1,1,1,0,0,7");   /* ACK z polami dodatkowymi */
+    CHECK(gnss_nmea_take_ack(&p, &cmd, &flag));
+    CHECK_EQ(cmd, 353);
+    CHECK(p.cnt.bytes > 0u);
+}
+
 /* ----------------------------------------------------------- negatywne -- */
 
 static void t_bad_checksum(void)
@@ -322,6 +433,10 @@ int main(void)
         { "daty",                            t_dates },
         { "GSV - stan nieba",                t_gsv_sky },
         { "PMTK",                            t_pmtk },
+        { "GSV/GSA - satelity i uzycie",     t_sats_and_used },
+        { "GSA bez System ID (numeracja MTK)", t_gsa_legacy_numbering },
+        { "GBS - szacunek bledu",            t_gbs },
+        { "PMTK705, PMTK869, PMTKSPF, PQJAM", t_module_info },
         { "NEG: zla suma",                   t_bad_checksum },
         { "NEG: brak lub zla postac sumy",   t_missing_checksum },
         { "NEG: linia ucieta, resynchronizacja", t_truncated_and_resync },

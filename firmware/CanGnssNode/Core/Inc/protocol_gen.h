@@ -25,10 +25,10 @@ extern "C" {
 #define MPC_DEVICE_TYPE       0x0003u
 #define MPC_DEVICE_NAME       "CanGnssNode"
 #define MPC_FW_VERSION_MAJOR  0u
-#define MPC_FW_VERSION_MINOR  2u
+#define MPC_FW_VERSION_MINOR  3u
 #define MPC_HW_VERSION_MAJOR  1u
 #define MPC_HW_VERSION_MINOR  0u
-#define MPC_BUILD_REVISION    4u
+#define MPC_BUILD_REVISION    5u
 #define MPC_CAPABILITIES      0x005237FFu
 
 #define MPC_CAN_BITRATE       500000u
@@ -155,6 +155,9 @@ typedef enum {
   MPC_REQ_GET_GNSS_TIME = 0x81,
   MPC_REQ_GET_SKY = 0x82,
   MPC_REQ_GNSS_RESTART = 0x83,
+  MPC_REQ_GET_GNSS_DIAG = 0x86,
+  MPC_REQ_GET_SATS = 0x87,
+  MPC_REQ_GET_GNSS_INFO = 0x88,
   MPC_REQ_MAG_CAL = 0x84,
 } mpc_reqop_t;
 
@@ -577,6 +580,12 @@ typedef enum {
   MPC_PARAM_GNSS_MAX_HDOP = 0x16,
   MPC_PARAM_STATIC_AVERAGING = 0x17,
   MPC_PARAM_STATIC_AVG_WINDOW_S = 0x18,
+  MPC_PARAM_GNSS_NAV_MODE = 0x1A,
+  MPC_PARAM_GNSS_AIC = 0x1B,
+  MPC_PARAM_GNSS_STATIC_NAV = 0x1C,
+  MPC_PARAM_GNSS_PPS_MODE = 0x1D,
+  MPC_PARAM_GNSS_ELEV_MASK = 0x1E,
+  MPC_PARAM_GNSS_BAUD = 0x1F,
   MPC_PARAM_PRECISE_SYNC_PERIOD = 0x19,
   MPC_PARAM_IMU_SHOCK_MG = 0x20,
   MPC_PARAM_IMU_TILT_LIMIT = 0x21,
@@ -626,7 +635,7 @@ typedef struct {
   int32_t def;
 } mpc_param_desc_t;
 
-#define MPC_PARAM_COUNT 34u
+#define MPC_PARAM_COUNT 40u
 extern const mpc_param_desc_t mpc_param_table[MPC_PARAM_COUNT];
 
 #define MPC_SENSOR_COUNT 5u

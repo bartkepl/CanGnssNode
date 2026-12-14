@@ -152,8 +152,8 @@ resecie zapewniają rezystory na płytce.
 |---|---|---|
 | **E0** Specyfikacja | podmoduł `common/`; `device.yaml`, generacja i walidacja; projekty CubeIDE aplikacji i bootloadera; ten plan i ADR-y; parser NMEA z testami uruchamianymi na PC | walidator bez błędów, `generate.py --check` aktualne, testy parsera zaliczone |
 | **E1** Uruchomienie sprzętu | jak w planie bazy, a ponadto: komunikacja z L76-L, PPS, `WHO_AM_I` FXOS8700CQ, zasilanie wsteczne IMU z linii I2C przy `IMU_EN` = 0, przyporządkowanie zdania NMEA do zbocza PPS | ramki na magistrali, aplikacja wgrana przez bootloader CAN |
-| **E2** Warstwa wspólna | moduły bazy MPSWP (ADR 0005); parametry w NVM, pełny zestaw komend wspólnych, odbiorca `SET_TIME_SYNC`, wykrywanie konfliktu adresów; kalibracja torów zasilania `CAL_POINT` (ADR 0006); `TX_FRAMES` liczone przy zakończeniu nadania z `TXOK = 1`, a nie przy zleceniu (ADR 0008 CanBusCommon, pkt 4) | `canconf` poziom `full`: 0 FAIL; obraz `app-v0.2` w `releases/`; protokół kalibracji egzemplarza #1 |
-| **E3** GNSS | konfiguracja PMTK, telemetria nawigacyjna, `READ_FIX`, `GET_SKY`, zdarzenia rozwiązania, `SENSOR_FAULT` przy braku NMEA, pomiar TTFF | rozwiązanie w obudowie z insertem; CanSensorLoggerPi rejestruje bez zmian w rejestratorze |
+| **E2** Warstwa wspólna | moduły bazy MPSWP (ADR 0005); parametry w NVM, pełny zestaw komend wspólnych, odbiorca `SET_TIME_SYNC`, wykrywanie konfliktu adresów; kalibracja torów zasilania `CAL_POINT` (ADR 0006); diagnostyka i konfiguracja odbiornika GNSS (ADR 0008); `TX_FRAMES` liczone przy zakończeniu nadania z `TXOK = 1`, a nie przy zleceniu (ADR 0008 CanBusCommon, pkt 4) | `canconf` poziom `full`: 0 FAIL; obraz `app-v0.3` w `releases/`; protokół kalibracji egzemplarza #1; protokół diagnostyki GNSS |
+| **E3** GNSS | polityka trybów L76-L, uśrednianie w spoczynku, `EN_GNSS`, zdarzenia rozwiązania, `SENSOR_FAULT` przy braku NMEA, pomiar TTFF | rozwiązanie w obudowie z insertem; CanSensorLoggerPi rejestruje bez zmian w rejestratorze |
 | **E4** Wzorzec czasu, poziom 1 | podstawa czasu TIM2, dyscyplina RTC, `SET_TIME_SYNC`, holdover, wybór źródła, status | `canconf`: SYN-001, SYN-002, SYN-004, SYN-005, CMD-010, CMD-016 PASS; MPSWP i MPCC zgodne z czasem hosta do 1 s |
 | **E4b** Wzorzec czasu, poziom 2 | TTCM, `TIME_SYNC` + `TIME_FOLLOW_UP`, pomiar analizatorem | odchyłka odbiorcy od PPS ≤ 50 µs (p99) |
 | **E5** IMU | odczyty, orientacja montażu, kompas z kompensacją pochylenia, `MAG_CAL` | kurs magnetyczny zgodny z kursem GNSS w ruchu (po deklinacji) |
@@ -179,7 +179,7 @@ przy `TXOK = 1` już w obrazie E1.
 |---|---|
 | E0 | zakończony |
 | E1 | w toku |
-| E2 | obraz wydany, odbiór na sprzęcie niewykonany |
+| E2 | build 4 wydany; build 5 (diagnostyka GNSS) w kodzie, niewydany; odbiór na sprzęcie niewykonany |
 
 **E1.** Wyniki są w [pomiary/E1.md](pomiary/E1.md).
 
@@ -199,17 +199,24 @@ Pozostaje:
 - FXOS8700CQ i zasilanie wsteczne IMU, do czasu wlutowania układu;
 - wyjście do bootloadera z aplikacji (krok 4.4).
 
-**E2.** Obraz `app-v0.2-build4`. Bazę określa
+**E2.** Obraz `app-v0.3-build5`. Bazę określa
 [ADR 0005](adr/0005-baza-aplikacji-mpswp.md), kalibrację torów zasilania
-[ADR 0006](adr/0006-kalibracja-torow-mcu.md), a przejście na rewizję 2.2
-i wspólną bazę firmware [ADR 0007](adr/0007-migracja-rewizja-2-2.md). Opis
-zawiera [APLIKACJA.md](APLIKACJA.md).
+[ADR 0006](adr/0006-kalibracja-torow-mcu.md), przejście na rewizję 2.2
+i wspólną bazę firmware [ADR 0007](adr/0007-migracja-rewizja-2-2.md),
+a diagnostykę i konfigurację odbiornika GNSS
+[ADR 0008](adr/0008-diagnostyka-i-konfiguracja-gnss.md). Opis zawiera
+[APLIKACJA.md](APLIKACJA.md).
 
-Kompilacja Release: 0 błędów, 0 ostrzeżeń, 38 896 B kodu. Pliki nowe
-i zmienione bez ostrzeżeń także przy `-Wextra -Wconversion -Wshadow`.
-Walidator ekosystemu: 94/94 kontroli razem z kopiami C# w CanSensorHub
-(`dba172b`: zdolność `CalPoint`, kreator kalibracji). Wydanie:
-`releases/app-v0.2-build4` (`app_len` 38 960, `app_crc32` 0xEB412535).
+Build 5: kompilacja Release 0 błędów, 0 ostrzeżeń, 45 656 B kodu, 7,3 KB
+RAM. Pliki nowe i zmienione bez ostrzeżeń także przy `-Wextra -Wconversion
+-Wshadow`. Testy parsera NMEA na PC: 204/204. Walidator ekosystemu: 94/94.
+Obraz nie jest jeszcze wydany.
+
+Build 4 jest wydany jako `releases/app-v0.2-build4` (`app_len` 38 960,
+`app_crc32` 0xEB412535). Walidator 94/94 razem z kopiami C# w CanSensorHub
+(`dba172b`). Służy do szybkiej próby (wgranie, `canconf full`). Build 5
+zmienia liczbę parametrów, więc kalibracja i doba pracy odbywają się na
+build 5.
 
 W obrazie poprawiono dwa błędy E1:
 
@@ -226,6 +233,13 @@ u32 bez znaku. Nie był wgrywany ani kalibrowany. Build 4:
 - układ bitu CAN BS1 5 / BS2 2 / SJW 2;
 - kontrola zakresów konfiguracji z NVM.
 
+Build 5:
+
+- `GET_GNSS_DIAG`, `GET_SATS`, `GET_GNSS_INFO`;
+- konfiguracja L76-L z parametrów węzła, łącze 38 400 bit/s z wykrywaniem
+  prędkości;
+- progi ważności rozwiązania `GNSS_MIN_SATS`, `GNSS_MAX_HDOP`.
+
 Build 2 (`app-v0.1-build2`) nie był wgrywany.
 
 Odbiór według [APLIKACJA.md](APLIKACJA.md) §7:
@@ -234,7 +248,8 @@ Odbiór według [APLIKACJA.md](APLIKACJA.md) §7:
 2. `canconf full`;
 3. zapis konfiguracji;
 4. kalibracja torów zasilania z protokołem;
-5. doba pracy.
+5. diagnostyka GNSS z protokołem (APLIKACJA §7 krok 6);
+6. doba pracy.
 
 ## 8. Konfiguracja CubeMX — stan
 
@@ -245,7 +260,7 @@ Odbiór według [APLIKACJA.md](APLIKACJA.md) §7:
 | RCC | MSI 4 MHz (Range 6), AHB/APB /1; Voltage Scale 2; LSE, HSI, PLL wyłączone (LSE bypass i tryb PLL MSI włącza kod) |
 | CAN1 | Prescaler 1, BS1 5 TQ, BS2 2 TQ, SJW 2 → 500 kbit/s, 75 % (ADR 0009 CanBusCommon, od build 4); Transmit FIFO Priority, Time Triggered Mode, Automatic Retransmission: ENABLE (wymaganie ADR 0008); Automatic Bus-Off: DISABLE |
 | TIM2 | wewnętrzny, prescaler 0, okres 0xFFFFFFFF; CH2 input capture, zbocze narastające, filtr 4 |
-| USART2 | 9600 8N1, overrun wyłączony; RX DMA1 Ch6 circular, TX DMA1 Ch7 normal |
+| USART2 | 9600 8N1 przy starcie, overrun wyłączony; RX DMA1 Ch6 circular, TX DMA1 Ch7 normal. Prędkość roboczą (domyślnie 38 400) ustawia w biegu `gnss_cfg` (ADR 0008) |
 | I2C1 | 100 kHz (Timing 0x00100D14); RX DMA2 Ch6, TX DMA2 Ch7 |
 | ADC1 | IN11, IN12, VREFINT, TEMP (640,5 / 247,5 / 640,5 / 640,5 cyklu); scan, bez trybu ciągłego, wyzwalanie programowe; oversampling 16×, przesunięcie 2; DMA1 Ch1 normal |
 | GPIO | PA5, PA9, PA10, PB0, PB4 — wyjścia Low bez podciągnięć; PB5 EXTI falling z pull-up; PA15 wejście |
