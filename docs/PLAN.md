@@ -152,7 +152,7 @@ resecie zapewniają rezystory na płytce.
 |---|---|---|
 | **E0** Specyfikacja | podmoduł `common/`; `device.yaml`, generacja i walidacja; projekty CubeIDE aplikacji i bootloadera; ten plan i ADR-y; parser NMEA z testami uruchamianymi na PC | walidator bez błędów, `generate.py --check` aktualne, testy parsera zaliczone |
 | **E1** Uruchomienie sprzętu | jak w planie bazy, a ponadto: komunikacja z L76-L, PPS, `WHO_AM_I` FXOS8700CQ, zasilanie wsteczne IMU z linii I2C przy `IMU_EN` = 0, przyporządkowanie zdania NMEA do zbocza PPS | ramki na magistrali, aplikacja wgrana przez bootloader CAN |
-| **E2** Warstwa wspólna | moduły bazy MPSWP (ADR 0005); parametry w NVM, pełny zestaw komend wspólnych, odbiorca `SET_TIME_SYNC`, wykrywanie konfliktu adresów; kalibracja torów zasilania `CAL_POINT` (ADR 0006); `TX_FRAMES` liczone przy zakończeniu nadania z `TXOK = 1`, a nie przy zleceniu (ADR 0008 CanBusCommon, pkt 4) | `canconf` poziom `full`: 0 FAIL; obraz `app-v0.1` w `releases/`; protokół kalibracji egzemplarza #1 |
+| **E2** Warstwa wspólna | moduły bazy MPSWP (ADR 0005); parametry w NVM, pełny zestaw komend wspólnych, odbiorca `SET_TIME_SYNC`, wykrywanie konfliktu adresów; kalibracja torów zasilania `CAL_POINT` (ADR 0006); `TX_FRAMES` liczone przy zakończeniu nadania z `TXOK = 1`, a nie przy zleceniu (ADR 0008 CanBusCommon, pkt 4) | `canconf` poziom `full`: 0 FAIL; obraz `app-v0.2` w `releases/`; protokół kalibracji egzemplarza #1 |
 | **E3** GNSS | konfiguracja PMTK, telemetria nawigacyjna, `READ_FIX`, `GET_SKY`, zdarzenia rozwiązania, `SENSOR_FAULT` przy braku NMEA, pomiar TTFF | rozwiązanie w obudowie z insertem; CanSensorLoggerPi rejestruje bez zmian w rejestratorze |
 | **E4** Wzorzec czasu, poziom 1 | podstawa czasu TIM2, dyscyplina RTC, `SET_TIME_SYNC`, holdover, wybór źródła, status | `canconf`: SYN-001, SYN-002, SYN-004, SYN-005, CMD-010, CMD-016 PASS; MPSWP i MPCC zgodne z czasem hosta do 1 s |
 | **E4b** Wzorzec czasu, poziom 2 | TTCM, `TIME_SYNC` + `TIME_FOLLOW_UP`, pomiar analizatorem | odchyłka odbiorcy od PPS ≤ 50 µs (p99) |
@@ -173,13 +173,13 @@ BOOTLOADER, COUNTERS, GNSS). Obserwacje etapu są dostępne z magistrali:
 i `GET_GNSS_TIME` (przyporządkowanie NMEA do PPS). `TX_FRAMES` jest liczone
 przy `TXOK = 1` już w obrazie E1.
 
-### Stan etapów (2026-12-13)
+### Stan etapów (2026-12-14)
 
 | Etap | Stan |
 |---|---|
 | E0 | zakończony |
 | E1 | w toku |
-| E2 | oprogramowanie gotowe, odbiór na sprzęcie niewykonany |
+| E2 | obraz wydany, odbiór na sprzęcie niewykonany |
 
 **E1.** Wyniki są w [pomiary/E1.md](pomiary/E1.md).
 
@@ -207,9 +207,9 @@ zawiera [APLIKACJA.md](APLIKACJA.md).
 
 Kompilacja Release: 0 błędów, 0 ostrzeżeń, 38 896 B kodu. Pliki nowe
 i zmienione bez ostrzeżeń także przy `-Wextra -Wconversion -Wshadow`.
-Walidator ekosystemu: 91/91 kontroli bez CanSensorHub. Kontrola kopii C#
-zgłasza brak `CalPoint` w CanSensorHub, więc **wydanie build 4 czeka na
-Hub** (zgłoszenie `2026-12-13-CanGnssNode-kalibracja-torow.md`).
+Walidator ekosystemu: 94/94 kontroli razem z kopiami C# w CanSensorHub
+(`dba172b`: zdolność `CalPoint`, kreator kalibracji). Wydanie:
+`releases/app-v0.2-build4` (`app_len` 38 960, `app_crc32` 0xEB412535).
 
 W obrazie poprawiono dwa błędy E1:
 

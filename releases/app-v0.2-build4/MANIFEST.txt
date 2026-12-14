@@ -1,0 +1,42 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.2
+ Build revision  : 4
+ Commit zrodla   : 7f2267f   (common: 5bae98f, base_hash 3a7233327025a3c7)
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 38960      (0x9830)
+   app_crc32 = 0xEB412535
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGnssNode.bin          3b92b085e955a320859d65a0024f94bc988ff8b00e4b85c05ac4beef2614608c
+   CanGnssNode.elf          a1856f90c848aaa0754cd135f94b5bad0256477fe10e19511ff762ec8de5d28f
+
+-------------------------------------------------------------------------------
+ ZAKRES
+-------------------------------------------------------------------------------
+ Etap E2 jak app-v0.1-build3, przeniesiony na rewizje 2.2 CanBusCommon
+ (ADR 0007): komenda wspolna CAL_POINT 0x23 (silnik wsc_cal, zdolnosc
+ CAL_POINT bit 22), parametr uniwersalny CAL_DATE 0x0D, deklaracja
+ calibration_channels; moduly wsc_* z common/firmware (wsc_port.h wezla),
+ filtry CAN po adresie wezla; uklad bitu CAN BS1 5 / BS2 2 / SJW 2
+ (ADR 0009 CanBusCommon); kontrola zakresow konfiguracji wczytanej z NVM.
+ CAPABILITIES 0x004237FF. Uklad parametrow inny niz w build 3: pierwszy
+ start po build 3 z zapisana konfiguracja przywraca wartosci domyslne.
+ Buildy 2 i 3 nie byly wgrywane. Walidator ekosystemu z CanSensorHub
+ (dba172b): 94/94. Opis: docs/APLIKACJA.md; odbior: par. 7
+ (canconf full: 0 FAIL, kalibracja wg par. 4.7 z protokolem).
+ Bootloader bez zmian (BS1 6 / BS2 1, common 6f5bf52).
+
+ Obraz wycofania: releases/app-v0.0-build1
+   (app_len = 30696, app_crc32 = 0xAFCF71F7).
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------

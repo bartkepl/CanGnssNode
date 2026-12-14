@@ -106,10 +106,9 @@ kopie `wsc_*`) nie był jeszcze wgrany ani kalibrowany.
 
 ## Konsekwencje
 
-- Wydanie build 4 czeka na CanSensorHub. Walidator ekosystemu zgłasza błąd,
-  dopóki `DeviceCapability` nie zna bitu 22, a maska
-  `CangnssnodeCapabilities` nie zawiera `CalPoint`. Zgłoszenie:
-  `CanSensorHub/.local/zgloszenia/2026-12-13-CanGnssNode-kalibracja-torow.md`.
+- Wydanie build 4 wymagało zdolności `CalPoint` (bit 22) w CanSensorHub
+  i w masce `CangnssnodeCapabilities`. Hub dodał je w `dba172b`; obraz
+  wydano jako `releases/app-v0.2-build4`.
 - Build 3 nie jest kalibrowany. Pierwszy start build 4 po build 3
   z zapisaną konfiguracją przywraca wartości domyślne (pkt 7).
 - `CAPABILITIES` obrazu: 0x004237FF. Pełny zestaw docelowy: 0x005237FF.
