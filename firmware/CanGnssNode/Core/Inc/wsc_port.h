@@ -32,4 +32,10 @@
 #define WSC_CAN_RX_DEPTH      16u
 #define WSC_CAN_TX_DEPTH      16u
 
+/* Tryb "sam na magistrali" (ADR 0013 CanBusCommon). Okres sondy ustawia
+ * wsc_app.c z HEARTBEAT_PERIOD (wsc_can_set_probe_period). */
+#define WSC_CAN_ALONE_ENABLE        1
+#define WSC_CAN_ALONE_PROBE_MS      10000u
+#define WSC_CAN_ALONE_PROBE_TMO_MS  3u
+
 #endif /* WSC_PORT_H */

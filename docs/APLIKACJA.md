@@ -5,7 +5,7 @@ startu, protokół widoczny na magistrali, rozmieszczenie pamięci i mechanizmy
 niezawodności. Decyzje uzasadniają ADR-y w [adr/](adr/), a kolejność etapów
 określa [PLAN.md](PLAN.md) §7.
 
-**Stan:** etap E2, obraz `app-v0.3` build 5. Protokół: CanBusCommon profil 2,
+**Stan:** etap E2, obraz `app-v0.3` build 6. Protokół: CanBusCommon profil 2,
 rewizja 2.2, `DEVICE_TYPE` 0x0003, adres domyślny 0x20.
 
 ## 1. Budowa
@@ -477,8 +477,8 @@ najbliższego udanego `SAVE_CONFIG`
 rekordu się nie zgadza i rekord jest zakładany od nowa.
 
 Bootloader po każdym resecie używa RAM 0x20000000–0x20000694 (`.data`,
-`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x200016AC
-(mapa linkera obrazu E2 build 5), więc się nie nakładają. Każde zmniejszenie
+`.bss`) i stosu od góry pamięci. Rekord aplikacji leży pod 0x200016BC
+(mapa linkera obrazu E2 build 6), więc się nie nakładają. Każde zmniejszenie
 `.data` + `.bss` aplikacji poniżej 0x694 B wymaga ponownego sprawdzenia
 mapy.
 
@@ -493,7 +493,7 @@ mapy.
 | test okresowy | CRC obszaru programu porcjami (pełny przebieg ok. 30 s), bufor RAM, licznik korekt ECC |
 | PVD | VDD < ok. 2,9 V → flaga `VDD_LOW` |
 | stos | zapas < 128 B → flaga `STACK_LOW` |
-| CAN | automatyczna retransmisja (ADR 0008 CanBusCommon); układ bitu BS1 5 / BS2 2 / SJW 2, tolerancja zegara ok. 0,98 % (ADR 0009 CanBusCommon); odzysk po bus-off z `BUS_RECOVERED` |
+| CAN | automatyczna retransmisja (ADR 0008 CanBusCommon); tryb „sam na magistrali” bez retransmisji do skutku (ADR 0013 CanBusCommon, §11); układ bitu BS1 5 / BS2 2 / SJW 2, tolerancja zegara ok. 0,98 % (ADR 0009 CanBusCommon); odzysk po bus-off z `BUS_RECOVERED` |
 
 ## 7. Weryfikacja etapu
 
@@ -578,7 +578,26 @@ Przejście na rewizję 2.2 i wspólną bazę firmware
   po build 3 z zapisaną konfiguracją przywraca wartości domyślne
   i ustawia `NVM_ERROR`.
 
-## 11. Zmiany w obrazie E2 build 5
+## 11. Zmiany w obrazie E2 build 6
+
+Tryb „sam na magistrali”
+([ADR 0013 CanBusCommon](../common/docs/adr/0013-wezel-bez-potwierdzen.md),
+`common` 86880b8). Działa, gdy na magistrali nie ma odbiorcy, który
+potwierdza ramki (ACK).
+
+- **Wejście.** `wsc_can` wykrywa stan error-passive z błędem ACK. Przerywa
+  wtedy nadawanie i porzuca zaległe ramki, licząc je do `TX_DROPPED`.
+- **W trybie.** Telemetria nie jest nadawana, a liczniki SEQ rosną dalej,
+  więc odbiorca widzi stratę jako lukę. Sondą jest HEARTBEAT, najwyżej
+  jeden na okres `HEARTBEAT_PERIOD` pomniejszony o 200 ms zapasu na rozrzut
+  zadania. Sonda bez ACK jest przerywana po 3 ms.
+- **Wyjście.** Pierwsza ramka potwierdzona albo odebrana kończy tryb. Węzeł
+  od razu nadaje HEARTBEAT.
+
+Protokół, `base_hash` i układ parametrów są bez zmian względem build 5.
+Konfiguracja i kalibracja zapisane w NVM przez build 5 pozostają ważne.
+
+## 11a. Zmiany w obrazie E2 build 5
 
 Diagnostyka i konfiguracja odbiornika GNSS
 ([ADR 0008](adr/0008-diagnostyka-i-konfiguracja-gnss.md)):

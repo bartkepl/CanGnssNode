@@ -179,7 +179,7 @@ przy `TXOK = 1` już w obrazie E1.
 |---|---|
 | E0 | zakończony |
 | E1 | w toku |
-| E2 | build 5 (diagnostyka GNSS) wydany; odbiór na sprzęcie niewykonany |
+| E2 | build 6 (build 5 + ADR 0013 CanBusCommon) zbudowany do `canconf`; build 5 wydany, nie wgrany; odbiór na sprzęcie niewykonany |
 
 **E1.** Wyniki są w [pomiary/E1.md](pomiary/E1.md).
 
@@ -199,7 +199,7 @@ Pozostaje:
 - FXOS8700CQ i zasilanie wsteczne IMU, do czasu wlutowania układu;
 - wyjście do bootloadera z aplikacji (krok 4.4).
 
-**E2.** Obraz `app-v0.3-build5`. Bazę określa
+**E2.** Obraz `app-v0.3-build6`. Bazę określa
 [ADR 0005](adr/0005-baza-aplikacji-mpswp.md), kalibrację torów zasilania
 [ADR 0006](adr/0006-kalibracja-torow-mcu.md), przejście na rewizję 2.2
 i wspólną bazę firmware [ADR 0007](adr/0007-migracja-rewizja-2-2.md),
@@ -212,6 +212,12 @@ RAM. Pliki nowe i zmienione bez ostrzeżeń także przy `-Wextra -Wconversion
 -Wshadow`. Testy parsera NMEA na PC: 204/204. Walidator ekosystemu: 94/94.
 Wydany jako `releases/app-v0.3-build5` (`app_len` 45 736, `app_crc32`
 0xFD477C00); na sprzęt nie wgrany.
+
+Build 6: build 5 z trybem „sam na magistrali” (ADR 0013 CanBusCommon,
+`common` 86880b8), wymaganym od aplikacji każdego węzła w najbliższym
+wydaniu. Kompilacja Release 0 błędów, 0 ostrzeżeń, 46 248 B kodu.
+Walidator 94/94, testy parsera 204/204. Protokół bez zmian względem
+build 5.
 
 Build 4 jest wydany jako `releases/app-v0.2-build4` (`app_len` 38 960,
 `app_crc32` 0xEB412535). Walidator 94/94 razem z kopiami C# w CanSensorHub
@@ -306,7 +312,7 @@ Poza CubeMX: folder połączony `Core/Common` → `common/bootloader`,
   ok. 3 997 696 taktów. Przed E4 podstawa czasu ma być liczona
   z rzeczywistej częstotliwości.
 - **Zapas RAM między bootloaderem a `.noinit`.** Rekord usterek aplikacji
-  leży pod 0x20000CC4, a bootloader zajmuje RAM do 0x20000694. Zmiana
+  leży pod 0x200016BC (build 6), a bootloader zajmuje RAM do 0x20000694. Zmiana
   rozmiaru `.data` i `.bss` aplikacji wymaga sprawdzenia mapy.
 
   Rozwiązanie trwałe: stały adres `.noinit` w skrypcie linkera, powyżej

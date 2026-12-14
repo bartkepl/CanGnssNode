@@ -18,6 +18,8 @@
  *   - konfiguracja z NVM sprawdzana zakresami po odczycie (ADR 0007),
  *   - diagnostyka i konfiguracja odbiornika GNSS: GET_GNSS_DIAG, GET_SATS,
  *     GET_GNSS_INFO, parametry GNSS_* (gnss_cfg, gnss_diag; ADR 0008).
+ *   - tryb "sam na magistrali" (ADR 0013 CanBusCommon): telemetria wstrzymana
+ *     (SEQ rosnie), sonda = HEARTBEAT co HEARTBEAT_PERIOD, HEARTBEAT po powrocie.
  *
  * Moduly wsc_* pochodza z common/firmware (ADR 0011 CanBusCommon), konfiguracja
  * plytki w wsc_port.h.
@@ -65,6 +67,7 @@ extern TIM_HandleTypeDef  htim2;
 #define SELFTEST_PERIOD_MS   2000u
 #define WATCHDOG_MS          4000u
 #define ADDR_PROBE_MS        250u
+#define ALONE_PROBE_MARGIN_MS 200u  /* zapas okresu sondy trybu "sam" wzgledem HEARTBEAT */
 #define READINGS_MAX         8
 #define STATUS_GRACE_MIN_MS  5000u   /* okno inicjalizacji statusu, min. */
 
@@ -214,6 +217,15 @@ static void apply_can_io(void)
 }
 
 /* Parametry dzialajace w biegu — po WRITE_PARAM i LOAD_DEFAULTS. */
+/* Okres sondy trybu "sam" (ADR 0013 CanBusCommon) = HEARTBEAT_PERIOD, z zapasem:
+ * HEARTBEAT odchyla sie od rytmu o czas zadania (lse_trim do 100 ms), wiec bez
+ * zapasu co drugi bylby odrzucony jako sonda. HEARTBEAT_PERIOD >= 1000 ms. */
+static void apply_probe_period(void)
+{
+    const uint32_t hb_ms = (uint32_t)param_i32(MPC_PARAM_HEARTBEAT_PERIOD, 10000);
+    wsc_can_set_probe_period((hb_ms > ALONE_PROBE_MARGIN_MS) ? hb_ms - ALONE_PROBE_MARGIN_MS : hb_ms);
+}
+
 static void apply_param(uint8_t id)
 {
     switch (id) {
@@ -230,6 +242,7 @@ static void apply_param(uint8_t id)
             break;
         case MPC_PARAM_HEARTBEAT_PERIOD:
             wsc_sched_set_period(s_hb_task, (uint32_t)param_i32(id, 10000));
+            apply_probe_period();
             break;
         case MPC_PARAM_CAN_TERMINATION:
             apply_can_io();
@@ -837,6 +850,12 @@ static void task_telemetry(void *ctx)
         int32_t v;
         uint8_t fl;
         if (!node_sensors_channel(qty, &v, &fl)) { continue; }   /* kanal bez zrodla */
+        if (wsc_can_alone()) {
+            /* Nikt nie potwierdza ramek (ADR 0013 CanBusCommon): bez nadawania,
+             * zeby sonda trybu byl HEARTBEAT; SEQ rosnie, strata widoczna jako luka. */
+            s_seq[i]++;
+            continue;
+        }
         uint8_t d[8];
         d[MPC_TLM_OFF_SEQ]   = s_seq[i]++;
         d[MPC_TLM_OFF_FLAGS] = fl;
@@ -961,6 +980,7 @@ void wsc_app_init(void)
     gnss_cfg_init();                    /* szukanie predkosci i konfiguracja L76-L */
     wsc_timesync_init(wsc_mcp79410_set_unix);
     wsc_can_init(&hcan1, s_node);
+    apply_probe_period();
 
     send_boot();
     node_sensors_init(fxos, on_sensor_event);   /* SENSOR_FAULT FXOS po BOOT */
@@ -982,6 +1002,9 @@ void wsc_app_run(void)
     wsc_can_health();
     if (wsc_can_take_recovered()) {
         send_event(MPC_EVTSRC_SYSTEM, MPC_EVT_BUS_RECOVERED, NULL, 0u);
+    }
+    if (wsc_can_take_back()) {
+        task_heartbeat(NULL);    /* powrot z trybu "sam": od razu stan wezla */
     }
 
     wsc_frame_t f;
