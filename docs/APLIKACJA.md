@@ -5,15 +5,16 @@ startu, protokół widoczny na magistrali, rozmieszczenie pamięci i mechanizmy
 niezawodności. Decyzje uzasadniają ADR-y w [adr/](adr/), a kolejność etapów
 określa [PLAN.md](PLAN.md) §7.
 
-**Stan:** etap E2, obraz `app-v0.3` build 6. Protokół: CanBusCommon profil 2,
-rewizja 2.2, `DEVICE_TYPE` 0x0003, adres domyślny 0x20.
+**Stan:** etap E2, obraz `app-v0.4` build 7. Protokół: CanBusCommon profil 2,
+rewizja 2.3, `DEVICE_TYPE` 0x0003, adres domyślny 0x20.
 
 ## 1. Budowa
 
 Warstwa aplikacji ma układ aplikacji MPSWP
 ([ADR 0005](adr/0005-baza-aplikacji-mpswp.md)). Moduły `wsc_*` pochodzą ze
-wspólnej bazy firmware `common/firmware` (ADR 0011 CanBusCommon,
-[ADR 0007](adr/0007-migracja-rewizja-2-2.md)) i nie mają kopii w `Core/`.
+wspólnej bazy firmware `common/platforms/st/stm32l4/firmware` (ADR 0011
+i 0012 CanBusCommon, [ADR 0007](adr/0007-migracja-rewizja-2-2.md),
+[ADR 0009](adr/0009-rewizja-2-3-struktura-platformowa.md)) i nie mają kopii w `Core/`.
 Projekt CubeIDE kompiluje je przez folder połączony `Core/WscSrc`, a
 konfigurację płytki daje `Core/Inc/wsc_port.h`. Moduły `node_*` i `gnss_*`
 są właściwe dla tego węzła, a `wsc_app` jest jego warstwą aplikacji.
@@ -21,17 +22,17 @@ są właściwe dla tego węzła, a `wsc_app` jest jego warstwą aplikacji.
 | Moduł | Rola | Pochodzenie |
 |---|---|---|
 | `wsc_app` | rozdzielnik komend, zadania cykliczne, start, pętla główna | układ wg MPSWP, treść własna |
-| `wsc_can` | kolejki CAN, filtry NODE / 0xFF, liczniki, odzysk po bus-off | `common/firmware` |
-| `wsc_clock` | LSE (bypass z MFP MCP79410) i autotrim MSI | `common/firmware` |
-| `wsc_mcp79410` | RTC: start, wyjście 32,768 kHz, czas | `common/firmware` |
-| `wsc_config`, `wsc_nvm_flash` | parametry z `device.yaml`, zapis w ostatniej stronie flash; zakresy w dziedzinie typu | `common/firmware` |
-| `wsc_safety` | obsługa wyjątków CPU, rekord usterek w `.noinit`, PVD, zapas stosu | `common/firmware` |
-| `wsc_watchdog` | IWDG, 4 s | `common/firmware` |
-| `wsc_sched` | planista zadań cyklicznych | `common/firmware` |
-| `wsc_selftest` | POST i autotest okresowy, CRC wobec metadanych bootloadera | `common/firmware` |
-| `wsc_status` | obraz `GET_STATUS`, alarm krytyczny; stan czujników i ADC podaje `wsc_app` | `common/firmware` |
-| `wsc_timesync` | odbiorca `SET_TIME_SYNC` (zdolność `TIME_SYNC`) | `common/firmware` (z `node_timesync` tego węzła) |
-| `wsc_cal` | silnik `CAL_POINT` / `CAL_DATE` | `common/firmware` |
+| `wsc_can` | kolejki CAN, filtry NODE / 0xFF, liczniki, odzysk po bus-off | `common/…/firmware` |
+| `wsc_clock` | LSE (bypass z MFP MCP79410) i autotrim MSI | `common/…/firmware` |
+| `wsc_mcp79410` | RTC: start, wyjście 32,768 kHz, czas | `common/…/firmware` |
+| `wsc_config`, `wsc_nvm_flash` | parametry z `device.yaml`, zapis w ostatniej stronie flash; zakresy w dziedzinie typu | `common/…/firmware` |
+| `wsc_safety` | obsługa wyjątków CPU, rekord usterek w `.noinit`, PVD, zapas stosu | `common/…/firmware` |
+| `wsc_watchdog` | IWDG, 4 s | `common/…/firmware` |
+| `wsc_sched` | planista zadań cyklicznych | `common/…/firmware` |
+| `wsc_selftest` | POST i autotest okresowy, CRC wobec metadanych bootloadera | `common/…/firmware` |
+| `wsc_status` | obraz `GET_STATUS`, alarm krytyczny; stan czujników i ADC podaje `wsc_app` | `common/…/firmware` |
+| `wsc_timesync` | odbiorca `SET_TIME_SYNC` (zdolność `TIME_SYNC`) | `common/…/firmware` (z `node_timesync` tego węzła) |
+| `wsc_cal` | silnik `CAL_POINT` / `CAL_DATE` | `common/…/firmware` |
 | `node_cal` | porty `wsc_cal`: okno toru, czas RTC, przeładowanie korekcji | własny ([ADR 0007](adr/0007-migracja-rewizja-2-2.md)) |
 | `node_sensors` | stan czujników, kanały telemetrii, odczyty `READ_SENSOR` | własny |
 | `node_adc` | napięcie i prąd zasilania z kalibracją i oknem kalibracyjnym, VDDA, temperatura MCU | własny ([ADR 0006](adr/0006-kalibracja-torow-mcu.md)) |
@@ -578,7 +579,22 @@ Przejście na rewizję 2.2 i wspólną bazę firmware
   po build 3 z zapisaną konfiguracją przywraca wartości domyślne
   i ustawia `NVM_ERROR`.
 
-## 11. Zmiany w obrazie E2 build 6
+## 11. Zmiany w obrazie E2 build 7
+
+Rewizja 2.3 CanBusCommon i nowa struktura podmodułu
+([ADR 0009](adr/0009-rewizja-2-3-struktura-platformowa.md), `common`
+75aa8ec). Na magistrali bez zmian:
+
+- moduły `wsc_*` i bootloader ze ścieżek `common/platforms/st/stm32l4/…`;
+- `base_hash` `bcdd836c933aa769` (liczony z treści), wyłącznie stała
+  w `protocol_gen.h`, nienadawana na magistralę;
+- wersja 0.4 (`fw_version_minor` 4), build 7.
+
+Ten sam kod przy build 6 daje obraz bajtowo identyczny z `app-v0.3-build6`,
+a bootloader — identyczny z budowanym przed zmianą. Konfiguracja
+i kalibracja w NVM zostają.
+
+## 11b. Zmiany w obrazie E2 build 6
 
 Tryb „sam na magistrali”
 ([ADR 0013 CanBusCommon](../common/docs/adr/0013-wezel-bez-potwierdzen.md),

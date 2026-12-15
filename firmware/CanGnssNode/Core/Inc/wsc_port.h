@@ -3,7 +3,8 @@
  * @brief   Konfiguracja wspolnych modulow firmware (CanBusCommon/firmware)
  *          dla plytki CanGnssNode (STM32L432KC, bootloader 16 KB).
  *
- *  Wzor: common/firmware/wsc_port.h.template (ADR 0011 CanBusCommon).
+ *  Wzor: common/platforms/st/stm32l4/firmware/wsc_port.h.template
+ *  (ADR 0011, 0012 CanBusCommon).
  *  Wartosci jak w lokalnych kopiach wsc_* do build 3 (ADR 0005 wezla).
  */
 #ifndef WSC_PORT_H
@@ -19,7 +20,7 @@
 #define WSC_APP_BASE          0x08004000u
 #define WSC_APP_END           WSC_NVM_ADDR
 /* POST porownuje CRC32 obrazu z metadanymi zapisanymi przez wspolny
- * bootloader przy VERIFY (common/bootloader). */
+ * bootloader przy VERIFY (common/platforms/st/stm32l4/bootloader). */
 #define WSC_SELFTEST_BL_META  1
 #define WSC_BL_META_ADDR      0x08003800u
 /* SRAM2 testowana destrukcyjnie w calosci (POST i SELF_TEST, nie test

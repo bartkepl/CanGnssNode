@@ -21,7 +21,7 @@
  *   - tryb "sam na magistrali" (ADR 0013 CanBusCommon): telemetria wstrzymana
  *     (SEQ rosnie), sonda = HEARTBEAT co HEARTBEAT_PERIOD, HEARTBEAT po powrocie.
  *
- * Moduly wsc_* pochodza z common/firmware (ADR 0011 CanBusCommon), konfiguracja
+ * Moduly wsc_* pochodza z common/platforms/st/stm32l4/firmware (ADR 0011, 0012 CanBusCommon), konfiguracja
  * plytki w wsc_port.h.
  */
 #include "wsc_app.h"

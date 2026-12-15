@@ -33,7 +33,7 @@
 		<link>
 			<name>Core/Common</name>
 			<type>2</type>
-			<locationURI>PARENT-2-PROJECT_LOC/common/bootloader</locationURI>
+			<locationURI>PARENT-2-PROJECT_LOC/common/platforms/st/stm32l4/bootloader</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

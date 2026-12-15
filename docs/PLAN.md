@@ -1,7 +1,7 @@
 # Plan realizacji oprogramowania
 
-**Stan na: 2026-12-14** · Dotyczy: firmware aplikacji i bootloadera węzła,
-integracja z magistralą CanBusCommon (profil 2, rewizja 2.2).
+**Stan na: 2026-12-15** · Dotyczy: firmware aplikacji i bootloadera węzła,
+integracja z magistralą CanBusCommon (profil 2, rewizja 2.3).
 
 Dokument określa zakres, założenia i kolejność prac nad oprogramowaniem
 węzła. Decyzje projektowe zapisywane są jako ADR w
@@ -29,8 +29,9 @@ wersji:
 - **wzorzec czasu magistrali** (`TIME_SOURCE`, ADR 0007 CanBusCommon):
   czas UTC z GNSS zdyscyplinowany impulsem PPS;
 - baza firmware według aplikacji MPSWP ([ADR 0005](adr/0005-baza-aplikacji-mpswp.md)):
-  - moduły `wsc_*` ze wspólnej bazy `common/firmware` (ADR 0011
-    CanBusCommon, [ADR 0007](adr/0007-migracja-rewizja-2-2.md)), bez kopii
+  - moduły `wsc_*` ze wspólnej bazy `common/platforms/st/stm32l4/firmware`
+    (ADR 0011 i 0012 CanBusCommon, [ADR 0007](adr/0007-migracja-rewizja-2-2.md),
+    [ADR 0009](adr/0009-rewizja-2-3-struktura-platformowa.md)), bez kopii
     w repozytorium: planista, NVM we flashu, bezpieczeństwo i autotest,
     IWDG, status, CAN, zegar, MCP79410, odbiorca osi czasu, silnik
     kalibracji;
@@ -179,7 +180,7 @@ przy `TXOK = 1` już w obrazie E1.
 |---|---|
 | E0 | zakończony |
 | E1 | w toku |
-| E2 | build 6 (build 5 + ADR 0013 CanBusCommon) wydany do `canconf`; odbiór na sprzęcie niewykonany |
+| E2 | build 7 (rewizja 2.3, ADR 0009) wydany do `canconf` i odbioru; build 6: `canconf` i tryb „sam” sprawdzone |
 
 **E1.** Wyniki są w [pomiary/E1.md](pomiary/E1.md).
 
@@ -199,7 +200,7 @@ Pozostaje:
 - FXOS8700CQ i zasilanie wsteczne IMU, do czasu wlutowania układu;
 - wyjście do bootloadera z aplikacji (krok 4.4).
 
-**E2.** Obraz `app-v0.3-build6`. Bazę określa
+**E2.** Obraz `app-v0.4-build7`. Bazę określa
 [ADR 0005](adr/0005-baza-aplikacji-mpswp.md), kalibrację torów zasilania
 [ADR 0006](adr/0006-kalibracja-torow-mcu.md), przejście na rewizję 2.2
 i wspólną bazę firmware [ADR 0007](adr/0007-migracja-rewizja-2-2.md),
@@ -219,6 +220,15 @@ wydaniu. Kompilacja Release 0 błędów, 0 ostrzeżeń, 46 248 B kodu.
 Walidator 94/94, testy parsera 204/204. Protokół bez zmian względem
 build 5. Wydany jako `releases/app-v0.3-build6` (`app_len` 46 336,
 `app_crc32` 0x9F4197AC).
+
+Build 7: rewizja 2.3 CanBusCommon i ścieżki `common/platforms/st/stm32l4`
+([ADR 0009](adr/0009-rewizja-2-3-struktura-platformowa.md), `common`
+75aa8ec), wersja 0.4. Ten sam kod przy build 6 dał obraz bajtowo identyczny
+z `app-v0.3-build6`, bootloader bez zmian. Kompilacja Release 0 błędów,
+0 ostrzeżeń, 46 252 B kodu; walidator 94/94, testy parsera 204/204,
+test firmware wspólnego bez błędów. Na build 6 zaliczono `canconf full`
+(jedyny FAIL to błąd testera, poprawiony w canconf 1.3.1) i tryb „sam na
+magistrali”.
 
 Build 4 jest wydany jako `releases/app-v0.2-build4` (`app_len` 38 960,
 `app_crc32` 0xEB412535). Walidator 94/94 razem z kopiami C# w CanSensorHub
@@ -286,7 +296,7 @@ Poza CubeMX: linker `FLASH ORIGIN 0x08004000, LENGTH 0x3B800`, sekcja
 | GPIO | PA9 `CAN_S`, PA10 `CAN_R_CTRL` — wyjścia Low bez podciągnięć |
 | Pozostałe | bez USART, ADC, TIM; PA5 i PB4 w stanie po resecie |
 
-Poza CubeMX: folder połączony `Core/Common` → `common/bootloader`,
+Poza CubeMX: folder połączony `Core/Common` → `common/platforms/st/stm32l4/bootloader`,
 [`bl_board.h`](../firmware/CanGnssNode_BL/Core/Inc/bl_board.h)
 (`BL_NODE_ID 0x20`, `BL_DEVICE_TYPE 0x0003`, `BL_VER_MINOR 1`),
 `bl_core_run(&hcan1)` w `USER CODE 2`, linker `FLASH LENGTH = 16K`.

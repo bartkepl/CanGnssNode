@@ -6,8 +6,8 @@
  * 
  * Urzadzenie      : CanGnssNode (DEVICE_TYPE 0x0003)
  * Profil wspolny  : 2
- * Rewizja         : 2.2
- * Skrot bazy      : 3a7233327025a3c7
+ * Rewizja         : 2.3
+ * Skrot bazy      : bcdd836c933aa769
  */
 #include "protocol_gen.h"
 

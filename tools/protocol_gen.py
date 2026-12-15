@@ -6,8 +6,8 @@ Regeneracja: python common/protocol/generate.py protocol/device.yaml
 
 Urzadzenie      : CanGnssNode (DEVICE_TYPE 0x0003)
 Profil wspolny  : 2
-Rewizja         : 2.2
-Skrot bazy      : 3a7233327025a3c7"""
+Rewizja         : 2.3
+Skrot bazy      : bcdd836c933aa769"""
 from __future__ import annotations
 import enum
 import struct
@@ -15,15 +15,15 @@ from dataclasses import dataclass
 
 PROFILE_VERSION = 2
 PROTO_VERSION = 1
-STANDARD_REVISION = "2.2"
-COMMON_BASE_HASH = "3a7233327025a3c7"
+STANDARD_REVISION = "2.3"
+COMMON_BASE_HASH = "bcdd836c933aa769"
 DEVICE_TYPE = 0x0003
 DEVICE_NAME = "CanGnssNode"
 FW_VERSION_MAJOR = 0
-FW_VERSION_MINOR = 3
+FW_VERSION_MINOR = 4
 HW_VERSION_MAJOR = 1
 HW_VERSION_MINOR = 0
-BUILD_REVISION = 6
+BUILD_REVISION = 7
 CAPABILITIES = 0x005237FF
 CAN_BITRATE = 500000
 CAN_ID_BITS = 29
@@ -410,7 +410,7 @@ class StatusSys(enum.IntFlag):
     SENSORS_OK = 1 << 7
 
 STATUS_SYS_DESC = {
-    StatusSys.LSE_ACTIVE: 'Zegar LSE + autotrim MSI aktywny',
+    StatusSys.LSE_ACTIVE: 'Zewnetrzny wzorzec zegara koryguje zegar glowny (STM32: LSE + autotrim MSI)',
     StatusSys.RTC_OK: 'RTC obecny (oscylator wystartowal)',
     StatusSys.CAN_OK: 'Sterownik CAN zainicjowany i pracuje',
     StatusSys.I2C_OK: 'Magistrala I2C zainicjowana i pracuje',
@@ -434,7 +434,7 @@ STATUS_ERR_DESC = {
     StatusErr.CRITICAL: 'Blad krytyczny aktywny (wyzwala EVENT CRITICAL_ALARM)',
     StatusErr.SENSOR_FAULT: 'Co najmniej jeden czujnik w awarii',
     StatusErr.NO_SENSORS: 'Zadne zrodlo nie dostarcza danych',
-    StatusErr.WDT_RESET: 'Ostatni reset od watchdoga (IWDG/WWDG)',
+    StatusErr.WDT_RESET: 'Ostatni reset od watchdoga (niezaleznego lub okienkowego)',
     StatusErr.NVM_ERROR: 'Blad zapisu/odczytu pamieci nieulotnej',
     StatusErr.CAN_BUSOFF: 'Wystapil i zostal odzyskany bus-off CAN',
     StatusErr.I2C_RECOVERED: 'Wykonano odzysk zawieszonej magistrali I2C',

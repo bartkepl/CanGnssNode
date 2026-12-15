@@ -82,10 +82,10 @@ outputs:
 #   hw_version_*            TYLKO recznie, przy fizycznej zmianie plytki
 info:
   fw_version_major: 0
-  fw_version_minor: 3
+  fw_version_minor: 4
   hw_version_major: 1
   hw_version_minor: 0
-  build_revision: 6
+  build_revision: 7
 
 # -----------------------------------------------------------------------------
 # Czujniki — nazwy z registry/sensor_types.yaml.

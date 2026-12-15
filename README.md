@@ -119,7 +119,7 @@ Pełna lista: [prod/bom/](prod/bom/) (generowana z KiCad, nietrackowana w git) l
 
 ## Protokół CAN
 
-Węzeł jest zgodny z profilem 2 standardu [CanBusCommon](https://github.com/bartkepl/CanBusCommon) (rewizja 2.2), wpiętego jako podmoduł `common/`. Warstwę specyficzną opisuje [protocol/device.yaml](protocol/device.yaml) — jedyne źródło prawdy, z którego generowany jest kod protokołu:
+Węzeł jest zgodny z profilem 2 standardu [CanBusCommon](https://github.com/bartkepl/CanBusCommon) (rewizja 2.3), wpiętego jako podmoduł `common/`. Warstwę specyficzną opisuje [protocol/device.yaml](protocol/device.yaml) — jedyne źródło prawdy, z którego generowany jest kod protokołu:
 
 | Element | Wartość |
 |---|---|
@@ -151,7 +151,7 @@ Dwa projekty STM32CubeIDE:
 | Projekt | Zawartość |
 |---|---|
 | [firmware/CanGnssNode/](firmware/CanGnssNode/) | aplikacja, linkowana od `0x08004000`; CAN1 z TTCM, TIM2 (przechwytywanie PPS), USART2 z DMA (L76-L), I2C1 z DMA (MCP79410, FXOS8700CQ), ADC1 z DMA |
-| [firmware/CanGnssNode_BL/](firmware/CanGnssNode_BL/) | bootloader CAN (16 KB) ze wspólnych źródeł `common/bootloader`; jedyny plik lokalny to `bl_board.h` |
+| [firmware/CanGnssNode_BL/](firmware/CanGnssNode_BL/) | bootloader CAN (16 KB) ze wspólnych źródeł `common/platforms/st/stm32l4/bootloader`; jedyny plik lokalny to `bl_board.h` |
 
 Plan, etapy i konfiguracja CubeMX: [docs/PLAN.md](docs/PLAN.md). Decyzje projektowe: [docs/adr/](docs/adr/README.md). Obraz do wgrania powstaje w STM32CubeIDE (konfiguracja Release).
 

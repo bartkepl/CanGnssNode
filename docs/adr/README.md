@@ -16,6 +16,7 @@ warianty, Decyzja, Konsekwencje.
 | [0006](0006-kalibracja-torow-mcu.md) | Kalibracja torów pomiarowych MCU | przyjęta; numery komendy i parametru zmienione przez 0007 |
 | [0007](0007-migracja-rewizja-2-2.md) | Przejście na rewizję 2.2 i wspólną bazę firmware | przyjęta |
 | [0008](0008-diagnostyka-i-konfiguracja-gnss.md) | Diagnostyka i konfiguracja odbiornika GNSS | przyjęta; obsługa PMTK285, PQJAM i System ID w GSA do potwierdzenia na module |
+| [0009](0009-rewizja-2-3-struktura-platformowa.md) | Rewizja 2.3 i struktura platformowa CanBusCommon | przyjęta |
 
 Decyzje warstwy wspólnej, z których węzeł korzysta wprost:
 - ADR 0006 CanBusCommon — bootloader wyłącznie CAN;
@@ -23,4 +24,7 @@ Decyzje warstwy wspólnej, z których węzeł korzysta wprost:
 - ADR 0008 CanBusCommon — automatyczna retransmisja CAN obowiązkowa;
 - ADR 0009 CanBusCommon — taktowanie bitu CAN z marginesem na zegar RC;
 - ADR 0010 CanBusCommon — kalibracja liczona w węźle (`CAL_POINT` 0x23);
-- ADR 0011 CanBusCommon — wspólna baza firmware (`common/firmware`).
+- ADR 0011 CanBusCommon — wspólna baza firmware;
+- ADR 0012 CanBusCommon — standard i realizacje platformowe
+  (`common/platforms/st/stm32l4`);
+- ADR 0013 CanBusCommon — węzeł bez potwierdzeń (tryb „sam na magistrali”).

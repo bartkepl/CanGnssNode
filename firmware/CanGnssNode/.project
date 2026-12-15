@@ -33,7 +33,7 @@
 		<link>
 			<name>Core/WscSrc</name>
 			<type>2</type>
-			<locationURI>PARENT-2-PROJECT_LOC/common/firmware/Src</locationURI>
+			<locationURI>PARENT-2-PROJECT_LOC/common/platforms/st/stm32l4/firmware/Src</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

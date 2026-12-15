@@ -6,8 +6,8 @@
  * 
  * Urzadzenie      : CanGnssNode (DEVICE_TYPE 0x0003)
  * Profil wspolny  : 2
- * Rewizja         : 2.2
- * Skrot bazy      : 3a7233327025a3c7
+ * Rewizja         : 2.3
+ * Skrot bazy      : bcdd836c933aa769
  */
 #ifndef PROTOCOL_GEN_H
 #define PROTOCOL_GEN_H
@@ -20,15 +20,15 @@ extern "C" {
 
 #define MPC_PROFILE_VERSION   2u
 #define MPC_PROTO_VERSION     1u
-#define MPC_STANDARD_REVISION "2.2"
-#define MPC_COMMON_BASE_HASH  "3a7233327025a3c7"
+#define MPC_STANDARD_REVISION "2.3"
+#define MPC_COMMON_BASE_HASH  "bcdd836c933aa769"
 #define MPC_DEVICE_TYPE       0x0003u
 #define MPC_DEVICE_NAME       "CanGnssNode"
 #define MPC_FW_VERSION_MAJOR  0u
-#define MPC_FW_VERSION_MINOR  3u
+#define MPC_FW_VERSION_MINOR  4u
 #define MPC_HW_VERSION_MAJOR  1u
 #define MPC_HW_VERSION_MINOR  0u
-#define MPC_BUILD_REVISION    6u
+#define MPC_BUILD_REVISION    7u
 #define MPC_CAPABILITIES      0x005237FFu
 
 #define MPC_CAN_BITRATE       500000u
@@ -250,7 +250,7 @@ typedef enum {
 #define MPC_STATUS_OFF_FAULT 4u
 #define MPC_STATUS_OFF_NHEALTHY 6u
 
-#define MPC_STATUS_SYS_LSE_ACTIVE (1u << 0u)  /* Zegar LSE + autotrim MSI aktywny */
+#define MPC_STATUS_SYS_LSE_ACTIVE (1u << 0u)  /* Zewnetrzny wzorzec zegara koryguje zegar glowny (STM32: LSE + autotrim MSI) */
 #define MPC_STATUS_SYS_RTC_OK (1u << 1u)  /* RTC obecny (oscylator wystartowal) */
 #define MPC_STATUS_SYS_CAN_OK (1u << 2u)  /* Sterownik CAN zainicjowany i pracuje */
 #define MPC_STATUS_SYS_I2C_OK (1u << 3u)  /* Magistrala I2C zainicjowana i pracuje */
@@ -261,7 +261,7 @@ typedef enum {
 #define MPC_STATUS_ERR_CRITICAL (1u << 0u)  /* Blad krytyczny aktywny (wyzwala EVENT CRITICAL_ALARM) */
 #define MPC_STATUS_ERR_SENSOR_FAULT (1u << 1u)  /* Co najmniej jeden czujnik w awarii */
 #define MPC_STATUS_ERR_NO_SENSORS (1u << 2u)  /* Zadne zrodlo nie dostarcza danych */
-#define MPC_STATUS_ERR_WDT_RESET (1u << 3u)  /* Ostatni reset od watchdoga (IWDG/WWDG) */
+#define MPC_STATUS_ERR_WDT_RESET (1u << 3u)  /* Ostatni reset od watchdoga (niezaleznego lub okienkowego) */
 #define MPC_STATUS_ERR_NVM_ERROR (1u << 4u)  /* Blad zapisu/odczytu pamieci nieulotnej */
 #define MPC_STATUS_ERR_CAN_BUSOFF (1u << 5u)  /* Wystapil i zostal odzyskany bus-off CAN */
 #define MPC_STATUS_ERR_I2C_RECOVERED (1u << 6u)  /* Wykonano odzysk zawieszonej magistrali I2C */
@@ -319,13 +319,13 @@ typedef enum {
 #define MPC_EVT_BOOT_OFF_BOOT_COUNT 4u
 #define MPC_EVT_BOOT_OFF_POST_MASK 5u
 
-#define MPC_EVT_BOOT_RESET_CAUSE_LPWR (1u << 0u)
-#define MPC_EVT_BOOT_RESET_CAUSE_WWDG (1u << 1u)
-#define MPC_EVT_BOOT_RESET_CAUSE_IWDG (1u << 2u)
+#define MPC_EVT_BOOT_RESET_CAUSE_LPWR (1u << 0u)  /* Reset z trybu niskiego poboru */
+#define MPC_EVT_BOOT_RESET_CAUSE_WWDG (1u << 1u)  /* Watchdog okienkowy */
+#define MPC_EVT_BOOT_RESET_CAUSE_IWDG (1u << 2u)  /* Watchdog niezalezny */
 #define MPC_EVT_BOOT_RESET_CAUSE_SOFT (1u << 3u)  /* Reset zamierzony, np. po wyjsciu z bootloadera */
-#define MPC_EVT_BOOT_RESET_CAUSE_BOR_POR (1u << 4u)
-#define MPC_EVT_BOOT_RESET_CAUSE_PIN (1u << 5u)  /* Wejscie NRST */
-#define MPC_EVT_BOOT_RESET_CAUSE_OBL (1u << 6u)
+#define MPC_EVT_BOOT_RESET_CAUSE_BOR_POR (1u << 4u)  /* Zanik lub wlaczenie zasilania */
+#define MPC_EVT_BOOT_RESET_CAUSE_PIN (1u << 5u)  /* Pin resetu (NRST) */
+#define MPC_EVT_BOOT_RESET_CAUSE_OBL (1u << 6u)  /* Przeladowanie konfiguracji ukladu */
 #define MPC_EVT_BOOT_POST_MASK_RAM (1u << 0u)  /* Test marszowy RAM (SRAM2 w calosci + bufor w SRAM1) */
 #define MPC_EVT_BOOT_POST_MASK_FLASH (1u << 1u)  /* Suma CRC obszaru programu */
 #define MPC_EVT_BOOT_POST_MASK_CPU (1u << 2u)  /* Sciezka ALU i rejestry */
@@ -338,7 +338,7 @@ typedef enum {
 #define MPC_EVT_HEARTBEAT_OFF_SENSORS 5u
 #define MPC_EVT_HEARTBEAT_OFF_FLAGS 6u
 
-#define MPC_EVT_HEARTBEAT_FLAGS_LSE (1u << 0u)
+#define MPC_EVT_HEARTBEAT_FLAGS_LSE (1u << 0u)  /* Zewnetrzny wzorzec zegara pracuje (nazwa od STM32 LSE) */
 #define MPC_EVT_HEARTBEAT_FLAGS_VDD_LOW (1u << 1u)
 #define MPC_EVT_HEARTBEAT_FLAGS_STACK_LOW (1u << 2u)
 #define MPC_EVT_HEARTBEAT_FLAGS_RESET_LOOP (1u << 3u)

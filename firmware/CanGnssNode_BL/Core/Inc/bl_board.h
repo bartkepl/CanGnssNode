@@ -3,7 +3,7 @@
  * @brief   Konfiguracja bootloadera CanGnssNode.
  *
  *  Jedyny plik bootloadera zyjacy w repozytorium urzadzenia — pozostale
- *  pochodza z podmodulu common/bootloader/ (szablon: bl_board.h.template).
+ *  pochodza z podmodulu common/platforms/st/stm32l4/bootloader/ (szablon: bl_board.h.template).
  *
  *  Kod bootloadera jest pin-agnostyczny: makra pinow (CAN_R_CTRL_Pin,
  *  CAN_S_Pin) pochodza z main.h generowanego przez CubeMX. Opis pinow nizej
