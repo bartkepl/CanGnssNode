@@ -229,6 +229,8 @@ z `app-v0.3-build6`, bootloader bez zmian. Kompilacja Release 0 błędów,
 test firmware wspólnego bez błędów. Na build 6 zaliczono `canconf full`
 (jedyny FAIL to błąd testera, poprawiony w canconf 1.3.1) i tryb „sam na
 magistrali”.
+Wydany jako `releases/app-v0.4-build7` (`app_len` 46 344, `app_crc32`
+0xEF84269A).
 
 Build 4 jest wydany jako `releases/app-v0.2-build4` (`app_len` 38 960,
 `app_crc32` 0xEB412535). Walidator 94/94 razem z kopiami C# w CanSensorHub

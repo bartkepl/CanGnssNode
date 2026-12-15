@@ -1,0 +1,41 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.4
+ Build revision  : 7
+ Commit zrodla   : 09cf644   (common: 75aa8ec, base_hash bcdd836c933aa769, rewizja 2.3)
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 46344      (0xB508)
+   app_crc32 = 0xEF84269A
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGnssNode.bin          6094da7df4579dce9d897ae4764eead27e27439215857739ac2245288408b7c5
+   CanGnssNode.elf          72531d5a0dcbc6d8b45b40d21918fc1b366b9c340353fdd686df6d2c137d64ef
+
+-------------------------------------------------------------------------------
+ ZAKRES
+-------------------------------------------------------------------------------
+ Etap E2 jak app-v0.3-build6, przeniesiony na rewizje 2.3 CanBusCommon
+ i sciezki common/platforms/st/stm32l4 (ADR 0009 wezla, ADR 0012
+ CanBusCommon). Na magistrali bez zmian poza wersja w GET_INFO (0.4
+ build 7): ramki, CAPABILITIES 0x004237FF, parametry, NVM (konfiguracja
+ i kalibracja zostaja). Kontrola tozsamosci: ten sam kod przy build 6 dal
+ .bin o SHA-256 rownym app-v0.3-build6 (50e47184...a02d); bootloader
+ z nowych sciezek bajtowo identyczny - bez ponownego wgrania.
+ Walidator ekosystemu: 94/94. Opis: docs/APLIKACJA.md par. 11;
+ odbior: par. 7 (canconf 1.3.1 full: 0 FAIL), kalibracja egzemplarza #1
+ (par. 4.7), diagnostyka GNSS (par. 7 krok 6).
+
+ Obraz wycofania: releases/app-v0.3-build6
+   (app_len = 46336, app_crc32 = 0x9F4197AC);
+ awaryjny: releases/app-v0.0-build1 (30696, 0xAFCF71F7).
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
